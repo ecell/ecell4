@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import copy
 import types
 import warnings
@@ -5,6 +7,8 @@ import functools
 import inspect
 import re
 import traceback
+from collections.abc import Callable, Mapping
+from typing import Generic, ParamSpec, Protocol, Self, TypeVar, overload
 
 from . import parseobj
 
@@ -39,7 +43,7 @@ class JustParseCallback(Callback):
     def __init__(self):
         Callback.__init__(self)
 
-        self.comparisons = []
+        self.comparisons: list[parseobj.ExpBase] = []
 
     def get(self):
         return copy.copy(self.comparisons)
@@ -136,7 +140,18 @@ def keys_from_builtins(vardict):
     else:
         return dict(b).keys()
 
-class ParseDecorator:
+def _caller(frame: types.FrameType | None) -> types.FrameType:
+    if frame is None or frame.f_back is None:
+        raise RuntimeError("Model expressions require access to the calling frame.")
+    return frame.f_back
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+class ParseDecorator(Generic[_P, _R]):
+    """Keep the decorated function's parameters and return the callback's result."""
 
     def __init__(self, callback_class, func=None):
         self.__callback_class = callback_class
@@ -163,17 +178,13 @@ class ParseDecorator:
 
         self.__reserved.update(self.__callback.reserved_keywords())
 
-    def wrapper(self, *args, **kwargs):
-        try:
-            vardict = copy.copy(self.__func.func_globals)
-            func_code = self.__func.func_code
-            name = self.__func.func_name
-            defaults = self.__func.func_defaults
-        except AttributeError:
-            vardict = copy.copy(self.__func.__globals__)
-            func_code = self.__func.__code__
-            name = self.__func.__name__
-            defaults = self.__func.__defaults__
+    def wrapper(self, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        if self.__callback is None:
+            raise RuntimeError("No parser callback has been set.")
+        vardict = copy.copy(self.__func.__globals__)
+        func_code = self.__func.__code__
+        name = self.__func.__name__
+        defaults = self.__func.__defaults__
 
         ignores = ("_", "__", "___", "_i", "_ii", "_iii",
             "_i1", "_i2", "_i3", "_dh", "_sh", "_oh")
@@ -189,14 +200,16 @@ class ParseDecorator:
             if (not k in vardict.keys()
                 and not k in keys_from_builtins(vardict)): # is this enough?
                 vardict[k] = parseobj.AnyCallable(self.__callback, k)
-        g = types.FunctionType(func_code, vardict, name=name, argdefs=defaults)
+        g = types.FunctionType(func_code, vardict, name=name, argdefs=defaults,
+                               closure=self.__func.__closure__)
+        g.__kwdefaults__ = self.__func.__kwdefaults__
         with warnings.catch_warnings():
             # warnings.simplefilter("always")
             g(*args, **kwargs)
         return self.__callback.get()
 
-    def __call__(self, *args, **kwargs):
-        calling_frame = inspect.currentframe().f_back
+    def __call__(self, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        calling_frame = _caller(inspect.currentframe())
         if ('_callback' in calling_frame.f_globals.keys()
             and isinstance(calling_frame.f_globals['_callback'], self.__callback_class)):
             self.set_callback(calling_frame.f_globals["_callback"])
@@ -206,10 +219,10 @@ class ParseDecorator:
         self.__callback = None
         return retval
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         # print "ParseDecorator#__enter__"
         self.set_callback()
-        calling_frame = inspect.currentframe().f_back
+        calling_frame = _caller(inspect.currentframe())
         vardict = copy.copy(calling_frame.f_globals)
         ignores = ("_", "__", "___", "_i", "_ii", "_iii",
             "_i1", "_i2", "_i3", "_dh", "_sh", "_oh")
@@ -234,7 +247,7 @@ class ParseDecorator:
                 self.__newvars[k] = None
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
         # print "ParseDecorator#__exit__", exc_type, exc_value, traceback
         if self.__callback is not None:
             if exc_type is None:
@@ -242,7 +255,7 @@ class ParseDecorator:
                 self.__callback.set()
 
             self.__callback = None
-            calling_frame = inspect.currentframe().f_back
+            calling_frame = _caller(inspect.currentframe())
             for k, v in self.__newvars.items():
                 if v is None:
                     del calling_frame.f_globals[k]
@@ -251,26 +264,30 @@ class ParseDecorator:
                     calling_frame.f_globals[k] = v
                     # print "WARNING: '%s' was recovered to be '%s'." % (k, v)
 
-    def eval(self, expr, params=None):
-        params = params or {}
+    def eval(self, expr: str, params: Mapping[str, object] | None = None):
+        callback = self.__callback if self.__callback is not None else self.__callback_class()
 
-        class AnyCallableLocals:
+        class AnyCallableLocals(dict[str, object]):
+            def __missing__(self, key: str) -> parseobj.AnyCallable:
+                return parseobj.AnyCallable(callback, key)
 
-            def __init__(self, callback, locals):
-                self.callback = callback
-                self.locals = locals
-
-            def __getitem__(self, key):
-                if key in self.locals.keys():
-                    return self.locals[key]
-                return parseobj.AnyCallable(self.callback, key)
-
-        l = locals()
-        l.update(params)
-
-        return eval(expr, globals(), AnyCallableLocals(self.__callback, l))
+        namespace = AnyCallableLocals(params or {})
+        return eval(expr, globals(), namespace)
 
     def __evaluate(self, expr, params=None):
         return self.eval(expr, params)
 
-just_parse = functools.partial(ParseDecorator, JustParseCallback)
+
+class DecoratorFactory(Protocol[_R]):
+    """A parser can be used either as a context manager or as a decorator."""
+
+    @overload
+    def __call__(self, func: None = None) -> ParseDecorator[[], _R]: ...
+
+    @overload
+    def __call__(self, func: Callable[_P, object]) -> ParseDecorator[_P, _R]: ...
+
+
+just_parse: DecoratorFactory[list[parseobj.ExpBase]] = functools.partial(
+    ParseDecorator, JustParseCallback
+)

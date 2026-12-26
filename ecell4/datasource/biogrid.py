@@ -4,10 +4,7 @@ __author__ = "Keita Sasaki"
 
 import json
 
-try:
-    from urllib2 import Request, urlopen
-except ImportError:
-    from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen
 
 
 class biogridDataSource(object):
@@ -98,14 +95,13 @@ class biogridDataSource(object):
         Supposing geneList returns an unique item.
         """
         geneList = geneList or []
-        organisms = organisms or []
-
         querydata = self.interactions(geneList, org)
         returnData = {}
         for i in querydata:
-            if not returnData.get(i["symB"]["name"]):
-                returnData[i["symB"]["name"]] = {"interactions": []}
-            returnData[i["symB"]["name"]]["interactions"].append(i)
+            name = i["symB"]["name"]
+            if name not in returnData:
+                returnData[name] = {"interactions": []}
+            returnData[name]["interactions"].append(i)
         return returnData
 
 

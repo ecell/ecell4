@@ -1,9 +1,10 @@
 import numpy
+from numpy.typing import NDArray
 
 from .network import generate_full_rank_matrix
 
 
-def unscaled_control_coefficients(stoichiometry, elasticity):
+def unscaled_control_coefficients(stoichiometry: NDArray, elasticity: NDArray) -> tuple[NDArray, NDArray]:
     _, n = stoichiometry.shape
 
     # do Gaussian elimination,
@@ -24,35 +25,37 @@ def unscaled_control_coefficients(stoichiometry, elasticity):
 
     # calculate unscaled flux control coefficients
     # CJ = I - epsilon * CS
-    fcc = numpy.identity(n, dtype=numpy.float) + elasticity @ ccc
+    fcc = numpy.identity(n, dtype=float) + elasticity @ ccc
 
     return (ccc, fcc)
 
-def invdiag(trace):
+def invdiag(trace: NDArray | list[float] | tuple[float, ...]) -> NDArray[numpy.float64]:
     '''
-    return numpy.lib.twodim_base.diag(1.0 / trace)
+    return numpy.diag(1.0 / trace)
     if there\'re zeros in the array, set zero for that
     trace: (array) one dimensional array
     return (matrix)
     '''
-    inv_trace = numpy.zeros(len(trace), dtype=numpy.float)
+    inv_trace = numpy.zeros(len(trace), dtype=float)
     for i in range(len(trace)):
         if abs(trace[i]) > 0.0:
             inv_trace[i] = 1.0 / trace[i]
-    return numpy.lib.twodim_base.diag(inv_trace)
+    return numpy.diag(inv_trace)
 
-def scale_control_coefficients(ccc, fcc, v, x):
+def scale_control_coefficients(ccc: NDArray, fcc: NDArray, v: NDArray, x: NDArray) -> tuple[NDArray, NDArray]:
     # calculate scaled concentration control coefficient
     # (scaled CS_ij) = E_j / S_i * (unscaled CS_ij)
     ccc = invdiag(x) @ ccc
-    ccc = ccc @ numpy.lib.twodim_base.diag(v)
+    ccc = ccc @ numpy.diag(v)
     # calculate scaled flux control coefficient
     # (scaled CJ_ij) = E_j / E_i * (unscaled CJ_ij)
     fcc = invdiag(v) @ fcc
-    fcc = fcc @ numpy.lib.twodim_base.diag(v)
+    fcc = fcc @ numpy.diag(v)
     return (ccc, fcc)
 
-def scaled_control_coefficients(stoichiometry, elasticity, fluxes, x):
+def scaled_control_coefficients(
+        stoichiometry: NDArray, elasticity: NDArray, fluxes: NDArray, x: NDArray,
+) -> tuple[NDArray, NDArray]:
     ccc, fcc = unscaled_control_coefficients(stoichiometry, elasticity)
     ccc, fcc = scale_control_coefficients(ccc, fcc, fluxes, x)
     return (ccc, fcc)

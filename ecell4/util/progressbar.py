@@ -1,17 +1,19 @@
-from __future__ import print_function  #XXX: this is for Python2.X
+from __future__ import annotations
 import sys
-import collections
+import collections.abc
+
+from ._typing import Observers, Simulator
 
 try:
-    from IPython.core.display import clear_output
+    from IPython.display import clear_output
     have_ipython = True
 except ImportError:
     have_ipython = False
 
 class ProgressBar:
 
-    def __init__(self, width=30, slug='#', space='-',
-                 bar_template=' [{bar}]  {info}', head=None):
+    def __init__(self, width: int = 30, slug: str = '#', space: str = '-',
+                 bar_template: str = ' [{bar}]  {info}', head: str | None = None) -> None:
         self.width = width
         self.slug = slug
         self.space = space
@@ -32,7 +34,7 @@ class ProgressBar:
             self.animate = self.animate_noipython
             self.flush = self.flush_noipython
 
-    def format_eta(self, eta):
+    def format_eta(self, eta: float) -> str:
         eta = int(eta)
         seconds = eta % 60
         eta //= 60
@@ -46,7 +48,7 @@ class ProgressBar:
         else:
             return '{:02d}:{:02d}:{:02d}'.format(hours, minutes, seconds)
 
-    def update(self, progress, elapsed=None):
+    def update(self, progress: float, elapsed: float | None = None) -> None:
         if progress > 1.0:
             progress = 1.0
         elif progress < 0.0:
@@ -77,7 +79,7 @@ class ProgressBar:
         items = {'bar': bar, 'info': info}
         self.progressbar = self.bar_template.format(**items)
 
-    def flush_ipython(self):
+    def flush_ipython(self) -> None:
         try:
             clear_output()
         except Exception:
@@ -86,12 +88,12 @@ class ProgressBar:
         print('\r', end='')
         sys.stdout.flush()
 
-    def flush_noipython(self):
+    def flush_noipython(self) -> None:
         print('\r', end='')
         sys.stdout.flush()
 
-    def animate_ipython(self, *args, **kwargs):
-        self.update(*args, **kwargs)
+    def animate_ipython(self, progress: float, elapsed: float | None = None) -> None:
+        self.update(progress, elapsed)
 
         try:
             clear_output()
@@ -101,8 +103,8 @@ class ProgressBar:
         print('\r {}'.format(self.progressbar), end='')
         sys.stdout.flush()
 
-    def animate_noipython(self, *args, **kwargs):
-        self.update(*args, **kwargs)
+    def animate_noipython(self, progress: float, elapsed: float | None = None) -> None:
+        self.update(progress, elapsed)
         print('\r{}'.format(self.progressbar), end='')
         sys.stdout.flush()
 
@@ -110,7 +112,7 @@ class ProgressBarSimulatorWrapper:
     """A wrapper class to show a progress bar for running a simulation
     """
 
-    def __init__(self, sim, timeout=10, flush=False, **kwargs):
+    def __init__(self, sim: Simulator, timeout: float = 10, flush: bool = False, **kwargs) -> None:
         """Constructor.
 
         Parameters
@@ -137,7 +139,7 @@ class ProgressBarSimulatorWrapper:
         self.__flush = flush
         self.__kwargs = kwargs
 
-    def run(self, duration, obs):
+    def run(self, duration: float, obs: Observers) -> None:
         """Run the simulation.
 
         Parameters
@@ -152,7 +154,7 @@ class ProgressBarSimulatorWrapper:
         from ecell4_base.core import TimeoutObserver
 
         timeout = TimeoutObserver(self.__timeout)
-        if isinstance(obs, collections.Iterable):
+        if isinstance(obs, collections.abc.Iterable):
             obs = tuple(obs) + (timeout, )
         else:
             obs = (obs, timeout)
@@ -168,7 +170,7 @@ class ProgressBarSimulatorWrapper:
         else:
             print()
 
-    def __getattr__(self, key):
+    def __getattr__(self, key: str):
         return getattr(self.__sim, key)
 
 progressbar = ProgressBarSimulatorWrapper
@@ -177,7 +179,7 @@ class ProgressBarNotebook:
     """A wrapper class to show a progress bar for running a simulation
     """
 
-    def __init__(self, sim, timeout=10, wait=0.3, **kwargs):
+    def __init__(self, sim: Simulator, timeout: float = 10, wait: float = 0.3, **kwargs) -> None:
         """Constructor.
 
         Parameters
@@ -206,7 +208,7 @@ class ProgressBarNotebook:
         self.__last = (0.0, 0.0)
 
     @staticmethod
-    def format_eta(eta):
+    def format_eta(eta: float) -> str:
         eta = int(eta)
         seconds = eta % 60
         eta //= 60
@@ -220,7 +222,7 @@ class ProgressBarNotebook:
         else:
             return '{:02d}:{:02d}:{:02d}'.format(hours, minutes, seconds)
 
-    def get_text(self, progress, elapsed):
+    def get_text(self, progress: float, elapsed: float | None) -> str:
         info = '  {:>5.1f}%'.format(progress * 100)
         if elapsed is not None:
             info += '  Elapsed:  ' + self.format_eta(elapsed)
@@ -233,7 +235,7 @@ class ProgressBarNotebook:
             self.__last = (progress, elapsed)
         return info
 
-    def run(self, duration, obs=None):
+    def run(self, duration: float, obs: Observers | None = None) -> None:
         """Run the simulation.
 
         Parameters
@@ -250,7 +252,7 @@ class ProgressBarNotebook:
         timeout = TimeoutObserver(self.__timeout)
         if obs is None:
             obs = (timeout, )
-        elif isinstance(obs, collections.Iterable):
+        elif isinstance(obs, collections.abc.Iterable):
             obs = tuple(obs) + (timeout, )
         else:
             obs = (obs, timeout)
@@ -275,7 +277,7 @@ class ProgressBarNotebook:
         fp.value = 100
         ptext.value = self.get_text(1, timeout.accumulation())
 
-    def __getattr__(self, key):
+    def __getattr__(self, key: str):
         return getattr(self.__sim, key)
 
 progressbar_notebook = ProgressBarNotebook

@@ -60,7 +60,7 @@ def as_quantity(value):
             value = ecell4_base.core.Quantity_Real(value.magnitude, str(value.units))
     return value
 
-def generate_species(obj):
+def generate_species(obj) -> ecell4_base.core.Species:
     if not isinstance(obj, (parseobj.AnyCallable, parseobj.ParseObj)):
         raise TypeError(
             "Argument 1 must be AnyCallable or ParseObj."
@@ -80,7 +80,7 @@ def generate_species_with_coefficient(obj):
                 continue
             if sp is not None:
                 raise RuntimeError(
-                    "Species is already assigned [{}].".format(sp.serila())
+                    "Species is already assigned [{}].".format(sp.serial())
                     + " [{!r}] was given duplicately.".format(elem))
             sp = generate_species(elem)
         return (sp, coef)

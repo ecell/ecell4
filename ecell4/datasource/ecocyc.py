@@ -9,11 +9,11 @@ if __name__ == '__main__':
     from ecell4 import *
     pgdb = EcocycDataSource().pgdb
 
-    with reaction_rules():
+    with reaction_rules() as rules:
         for p in pgdb.all_pathways():
             for g in pgdb.genes_of_pathway(p):
                 for p in pgdb.all_products_of_gene(g):
-                    ~_eval(g) > _eval(p) | 3
+                    ~rules.eval(g) > rules.eval(p) | 3
 
         # for x in pgdb.reactions.instances:
         #     left = pgdb.get_slot_value(x['frameid'], 'Left')

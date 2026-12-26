@@ -57,7 +57,7 @@ class DimensionalityChecker(Visitor):
     OPERATORS = {
         parseobj.PosExp: operator.pos,
         parseobj.NegExp: operator.neg,
-        parseobj.SubExp: lambda *args: operator.sub, # reduce(operator.sub, args[1: ], args[0]),
+        parseobj.SubExp: lambda *args: reduce(operator.sub, args),
         parseobj.DivExp: operator.truediv, # lambda *args: reduce(operator.truediv, args[1: ], args[0]),
         parseobj.PowExp: operator.pow,
         parseobj.AddExp: lambda *args: reduce(operator.add, args[1: ], args[0]), # operator.add,
@@ -92,7 +92,7 @@ class DimensionalityChecker(Visitor):
     def visit_func(self, obj, *args):
         func = RATELAW_RESERVED_FUNCTIONS[obj._elems[0].name]
         val = func(*(1.0 * x for _, x in args))
-        dim = val.to_base_units().u
+        dim = self.__ureg.Quantity(val).to_base_units().u
         return dim
 
     def visit_expression(self, obj, *args):
@@ -100,7 +100,7 @@ class DimensionalityChecker(Visitor):
         for cls, op in self.OPERATORS.items():
             if isinstance(obj, cls):
                 val = op(*[1.0 * x for x in args])
-                dim = val.to_base_units().u
+                dim = self.__ureg.Quantity(val).to_base_units().u
                 return dim
         raise ValueError('Unknown dimensionality for the given object [{}]'.format(str(obj)))
 
@@ -170,7 +170,7 @@ def check_units(model):
             dim = set((get_dimension(model, sp) for sp in products))
             if len(dim) != 1:
                 raise RuntimeError('All products must have the same dimension: "{}".'.format(rr.as_string()))
-            basedim = int(dim[0])
+            basedim = int(next(iter(dim)))
             assert basedim in (1, 2, 3)
             assert_units(val, '[substance]/[time]/[length]**{:d}'.format(basedim), rr.as_string())
         else:

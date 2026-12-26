@@ -5,6 +5,7 @@ import numpy
 import ecell4_base.core
 import pysb
 import pysb.bng
+from pysb.core import ReactionPattern
 import pysb.simulator
 
 import pyvipr.pysb_viz
@@ -32,11 +33,11 @@ class PySBModel(object):
 
     def add_rule(self, name, left, right, rate_forward, rate_reverse=None, *args, **kwargs):
         if len(left) == 0:
-            left = None
+            left = ReactionPattern([])
         else:
             left = sum(left[1: ], left[0])
         if len(right) == 0:
-            right = None
+            right = ReactionPattern([])
         else:
             right = sum(right[1: ], right[0])
         if rate_reverse is None:
@@ -82,6 +83,8 @@ class PySBModel(object):
 
         import matplotlib.pylab as plt
         fig = plt.figure()
+        if result._model is None:
+            raise ValueError("The result has no associated model.")
         for obj in result._model.observables:
             plt.plot(result.tout[0], result.observables[obj.name], label=obj.name)
         plt.xlabel('Time')

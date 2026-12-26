@@ -1,4 +1,5 @@
 import uuid
+from importlib.resources import files
 import json
 import random
 
@@ -13,7 +14,7 @@ __all__ = [
         "plot_dense_array",
         ]
 
-def generate_html(keywords, tmpl_path, package_name='ecell4.util'):
+def generate_html(keywords, tmpl_path: str, package_name: str = 'ecell4.util') -> str:
     """
     Generate static html file from JSON model and its own id.
 
@@ -31,10 +32,7 @@ def generate_html(keywords, tmpl_path, package_name='ecell4.util'):
     """
     from jinja2 import Template
 
-    import pkgutil
-    template = Template(pkgutil.get_data(package_name, tmpl_path).decode())
-    # path = os.path.abspath(os.path.dirname(__file__)) + tmpl_path
-    # template = Template(open(path).read())
+    template = Template(files(package_name).joinpath(tmpl_path).read_text(encoding="utf-8"))
     html = template.render(**keywords)
     return html
 
@@ -112,7 +110,7 @@ def plot_number_observer(obs, config=None, width=600, height=400, x=None, y=None
     """
     config = config or {}
 
-    from IPython.core.display import display, HTML
+    from IPython.display import display, HTML
     import numpy
 
     config = {}
@@ -126,7 +124,7 @@ def plot_number_observer(obs, config=None, width=600, height=400, x=None, y=None
     else:
         tmp = [sp.serial() for sp in obs.targets()]
         if x not in tmp:
-            raise ValueError("[{0}] given as 'x' was not found.".fomrat(x))
+            raise ValueError("[{0}] given as 'x' was not found.".format(x))
         xidx = tmp.index(x) + 1
 
     if y is None:
@@ -273,7 +271,7 @@ def plot_world(
     """
     config = config or {}
 
-    from IPython.core.display import display, HTML
+    from IPython.display import display, HTML
 
     species = __parse_world(world, radius, species_list, max_count, predicator)
     color_scale = default_color_scale(config=config)
@@ -358,7 +356,7 @@ def plot_movie(
     """
     config = config or {}
 
-    from IPython.core.display import display, HTML
+    from IPython.display import display, HTML
     from jinja2 import Template
 
     data = {}
@@ -427,12 +425,10 @@ def plot_trajectory(
     """
     config = config or {}
 
-    from IPython.core.display import display, HTML
+    from IPython.display import display, HTML
 
     color_scale = default_color_scale(config=config)
     plots = []
-
-    xmin, xmax, ymin, ymax, zmin, zmax = None, None, None, None, None, None
 
     data = obs.data()
     if max_count is not None and len(data) > max_count:
@@ -445,16 +441,6 @@ def plot_trajectory(
             yarr.append(pos[1])
             zarr.append(pos[2])
 
-        if xmin is None:
-            if len(y) > 0:
-                xmin, xmax = min(xarr), max(xarr)
-                ymin, ymax = min(yarr), max(yarr)
-                zmin, zmax = min(zarr), max(zarr)
-        else:
-            xmin, xmax = min([xmin] + xarr), max([xmax] + xarr)
-            ymin, ymax = min([ymin] + yarr), max([ymax] + yarr)
-            zmin, zmax = min([zmin] + zarr), max([zmax] + zarr)
-
         name = str(i + 1)
         c = color_scale.get_color(name)
         plots.append({
@@ -466,20 +452,7 @@ def plot_trajectory(
                 'colors': [c, c]}
         })
 
-    if plot_range is None:
-        if xmin is None:
-            xmin, xmax, ymin, ymax, zmin, zmax = 0, 1, 0, 1, 0, 1
-
-        max_length = max(xmax - xmin, ymax - ymin, zmax - zmin)
-        rangex = [(xmin + xmax - max_length) * 0.5,
-                  (xmin + xmax + max_length) * 0.5]
-        rangey = [(ymin + ymax - max_length) * 0.5,
-                  (ymin + ymax + max_length) * 0.5]
-        rangez = [(zmin + zmax - max_length) * 0.5,
-                  (zmin + zmax + max_length) * 0.5]
-        wrange = {'x': rangex, 'y': rangey, 'z': rangez}
-    else:
-        wrange = get_range_of_trajectories(None, plot_range)
+    wrange = get_range_of_trajectories(data, plot_range)
 
     model = {
         'plots': plots,
@@ -532,7 +505,7 @@ def plot_dense_array(
     from base64 import b64encode
     from tempfile import TemporaryFile
     from math import sqrt
-    from IPython.core.display import display, HTML
+    from IPython.display import display, HTML
     from functools import reduce
 
     # unfold 3d box into 2d grid
@@ -574,7 +547,7 @@ def plot_dense_array(
     fp = TemporaryFile("r+b")
     img.save(fp, "PNG")
     fp.seek(0)
-    encoded_url = "data:image/png;base64," + b64encode(fp.read())
+    encoded_url = "data:image/png;base64," + b64encode(fp.read()).decode('ascii')
 
     model = {
         'plots': [{

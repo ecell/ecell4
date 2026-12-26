@@ -1,6 +1,6 @@
 # coding: utf-8
 
-import collections
+import collections.abc
 from ecell4_base.core import Species
 
 
@@ -20,7 +20,7 @@ class Logger:
             self.__data[(value1, value2)] = [0] * len(self.__t)
         elif isinstance(value1, str):
             self.add(Species(value1), value2)
-        elif isinstance(value1, collections.Iterable):
+        elif isinstance(value1, collections.abc.Iterable):
             for sp in value1:
                 self.add(sp, value2)
         else:

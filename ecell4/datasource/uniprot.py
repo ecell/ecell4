@@ -1,20 +1,16 @@
 import re
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 
 from rdflib import Namespace
 from rdflib.namespace import RDF, RDFS, SKOS
 from rdflib.term import URIRef
 
-try:
-    from . import rdf
-    from . import pdb
-except SystemError:
-    import rdf
-    import pdb
+from . import _Entity, _Entry, pdb, rdf
 
 
-def description(entity):
+def description(entity: _Entity) -> list[list[_Entry]]:
     entity_id = UniProtDataSource.parse_entity(entity)
     if entity_id is not None:
         entry = []
@@ -46,7 +42,7 @@ def description(entity):
 
     return []
 
-def whereis(entity):
+def whereis(entity: _Entity) -> list[list[_Entry]]:
     desc = []
     entity_id = UniProtDataSource.parse_entity(entity)
     if entity_id is not None:
@@ -57,7 +53,9 @@ def whereis(entity):
                 desc.extend(description(topology))
     return desc
 
-def idmapping(query, source='ACC+ID', target='ACC'):
+def idmapping(
+        query: str | Iterable[str], source: str = 'ACC+ID', target: str = 'ACC',
+) -> list[tuple[str, ...]]:
     """https://www.uniprot.org/help/api_idmapping"""
 
     if isinstance(query, str):
@@ -134,7 +132,7 @@ class UniProtLocationDataSource(UniProtDataSourceBase):
             UniProtDataSourceBase.__init__(self, None, cache)
 
     @classmethod
-    def parse_entity(cls, entity):
+    def parse_entity(cls, entity: object) -> str | None:
         idpttrn = r'(?P<prefix>SL-)?[0-9]{1,4}'
         uri1 = r'http://purl.uniprot\.org/locations/(?P<id>{})(\.rdf)?'.format(idpttrn)
         uri2 = r'http://www.uniprot\.org/locations/(?P<id>{})(\.rdf)?'.format(idpttrn)
@@ -165,7 +163,7 @@ class UniProtLocationDataSource(UniProtDataSourceBase):
         return None  #XXX: Error
 
     @classmethod
-    def link(cls, entity):
+    def link(cls, entity: _Entity) -> str:
         entity_id = cls.parse_entity(entity)
         assert entity_id is not None
         return 'http://www.uniprot.org/locations/{}'.format(entity_id)
@@ -226,7 +224,7 @@ class UniProtDataSource(UniProtDataSourceBase):
             UniProtDataSourceBase.__init__(self, None, cache)
 
     @classmethod
-    def parse_entity(cls, entity):
+    def parse_entity(cls, entity: object) -> str | None:
         # http://www.ebi.ac.uk/miriam/main/collections/MIR:00000005
         collection = 'uniprot'
         idpttrn = r'([A-N,R-Z][0-9]([A-Z][A-Z, 0-9][A-Z, 0-9][0-9]){1,2})|([O,P,Q][0-9][A-Z, 0-9][A-Z, 0-9][A-Z, 0-9][0-9])(\.\d+)?'
@@ -248,7 +246,7 @@ class UniProtDataSource(UniProtDataSourceBase):
         return None  #XXX: Error
 
     @classmethod
-    def link(cls, entity):
+    def link(cls, entity: _Entity) -> str:
         entity_id = cls.parse_entity(entity)
         assert entity_id is not None
         return 'http://www.uniprot.org/uniprot/{}'.format(entity_id)
@@ -331,7 +329,7 @@ class UniProtDataSource(UniProtDataSourceBase):
         retval = []
         for row in qres:
             name, begin, end = str(row[0]), int(row[1]), int(row[2])
-            value = dict(begin=begin, end=end, type=names[name])
+            value: dict[str, object] = dict(begin=begin, end=end, type=names[name])
             about = str(row[3])
             citation = self.citation(about)
             if len(citation) > 0:
@@ -433,7 +431,7 @@ class UniProtDataSource(UniProtDataSourceBase):
     def organism(self):
         retval = []
         for obj1 in self.graph.objects(predicate=self.UNIPROT.organism):
-            mobj = re.match("http:\/\/purl\.uniprot\.org\/taxonomy\/([0-9]+)", str(obj1))
+            mobj = re.match(r"http://purl\.uniprot\.org/taxonomy/([0-9]+)", str(obj1))
             if mobj is None:
                 continue
             taxon_id = mobj.group(1)  #TODO: Use UniProtTaxonDataSource.parse_entity here to get id

@@ -2,13 +2,35 @@
 
 import numpy
 
-from ecell4.core import Real3, Integer3, Species
-from ecell4 import gillespie, meso, spatiocyte, egfrd, ode
+from typing import TYPE_CHECKING
+
+from ecell4_base.core import Real3, Integer3, Species
+from ecell4_base import gillespie, meso, spatiocyte, egfrd, ode
 from ecell4.util import species_attributes, reaction_rules, get_model
 
-from coordinator import Coordinator, EventKind
-from implementations import simulator_event, ODEEvent
-from logger import Logger
+from ecell4.meta.coordinator import Coordinator, EventKind
+from ecell4.meta.implementations import simulator_event, ODEEvent
+from ecell4.meta.logger import Logger
+
+# The model context managers create these symbols in the caller's globals.
+if TYPE_CHECKING:
+    from ecell4.util.parseobj import AnyCallable
+
+    A1: AnyCallable
+    A2: AnyCallable
+    A3: AnyCallable
+    B1: AnyCallable
+    B1_: AnyCallable
+    B2: AnyCallable
+    B2_: AnyCallable
+    B3: AnyCallable
+    C1: AnyCallable
+    C2: AnyCallable
+    C3: AnyCallable
+    D1: AnyCallable
+    D2: AnyCallable
+    E1: AnyCallable
+    E2: AnyCallable
 
 
 def test1():
@@ -54,7 +76,7 @@ def test1():
 
     w4 = egfrd.EGFRDWorld(edge_lengths, Integer3(4, 4, 4))
     w4.bind_to(m)
-    sim4 = egfrd.EGFRDSimulator(m, w4)
+    sim4 = egfrd.EGFRDSimulator(w4, m)
 
     w5 = ode.ODEWorld(edge_lengths)
     w5.bind_to(m)
@@ -81,7 +103,7 @@ def test1():
 
     logger.log()
     while owner.step(3):
-        if owner.last_event.event_kind == EventKind.REACTION_EVENT:
+        if owner.last_event is not None and owner.last_event.event_kind == EventKind.REACTION_EVENT:
             logger.log()
     logger.log()
 
@@ -119,7 +141,7 @@ def test2():
 
     logger.log()
     while owner.step(50):
-        if owner.last_event.event_kind == EventKind.REACTION_EVENT:
+        if owner.last_event is not None and owner.last_event.event_kind == EventKind.REACTION_EVENT:
             logger.log()
 
     logger.savefig()
@@ -176,7 +198,7 @@ def test3():
     logger.log()
     while owner.step(10):
     # while owner.step(50):
-        if owner.last_event.event_kind == EventKind.REACTION_EVENT:
+        if owner.last_event is not None and owner.last_event.event_kind == EventKind.REACTION_EVENT:
             logger.log()
     logger.log()
 
@@ -223,7 +245,7 @@ def test4():
 
     logger.log()
     while owner.step(1):
-        if owner.last_event.event_kind == EventKind.REACTION_EVENT:
+        if owner.last_event is not None and owner.last_event.event_kind == EventKind.REACTION_EVENT:
             logger.log()
     logger.log()
 
@@ -278,7 +300,7 @@ def test4():
 
     logger.log()
     while owner.step(1):
-        if owner.last_event.event_kind == EventKind.REACTION_EVENT:
+        if owner.last_event is not None and owner.last_event.event_kind == EventKind.REACTION_EVENT:
             logger.log()
     logger.log()
 
@@ -322,7 +344,7 @@ def test5():
 
     logger.log()
     while owner.step(5):
-        if owner.last_event.event_kind == EventKind.REACTION_EVENT:
+        if owner.last_event is not None and owner.last_event.event_kind == EventKind.REACTION_EVENT:
             logger.log()
 
     logger.savefig()

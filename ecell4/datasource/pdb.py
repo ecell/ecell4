@@ -1,19 +1,15 @@
 import re
 
-from rdflib import Namespace
+from rdflib import Graph, Namespace
 from rdflib.namespace import DCTERMS, DC, RDFS
 
-try:
-    from . import rdf
-except SystemError:
-    import rdf
+from . import _Entity, _Entry, rdf
 
-from rdflib import Graph, Namespace
 
-def description(entity):
+def description(entity: _Entity) -> list[list[_Entry]]:
     entity_id = PDBDataSource.parse_entity(entity)
     if entity_id is not None:
-        entry = []
+        entry: list[_Entry] = []
         src = PDBDataSource(entity_id)
         entry.append(("PDB", ', '.join(src.identifier()), ' - '))
         entry.append(("Title", ', '.join(src.title())))
@@ -33,7 +29,7 @@ class PDBDataSource(rdf.RDFDataSourceBase):
     PDBo = Namespace("http://rdf.wwpdb.org/schema/pdbx-v40.owl#")
     URL = "http://rdf.wwpdb.org/pdb/{entity_id}"
 
-    def __init__(self, entity=None, url=None, cache=True):
+    def __init__(self, entity: _Entity | None = None, url: str | None = None, cache: bool = True) -> None:
         if url is not None:
             rdf.RDFDataSourceBase.__init__(
                 self, url, cache)
@@ -48,7 +44,7 @@ class PDBDataSource(rdf.RDFDataSourceBase):
             rdf.RDFDataSourceBase.__init__(self, None, cache)
 
     @classmethod
-    def parse_entity(cls, entity):
+    def parse_entity(cls, entity: object) -> str | None:
         # http://www.ebi.ac.uk/miriam/main/collections/MIR:00000020
         collection = 'pdb'
         idpttrn = r'[0-9][A-Za-z0-9]{3}'
@@ -66,18 +62,18 @@ class PDBDataSource(rdf.RDFDataSourceBase):
         return None  #XXX: Error
 
     @classmethod
-    def link(cls, entity):
+    def link(cls, entity: _Entity) -> str:
         entity_id = cls.parse_entity(entity)
         assert entity_id is not None
         return "http://rdf.wwpdb.org/pdb/{}".format(entity_id)
 
-    def identifier(self):
+    def identifier(self) -> list[str]:
         return [str(obj) for obj in self.graph.objects(predicate=DCTERMS.identifier)]
 
-    def title(self):
+    def title(self) -> list[str]:
         return [str(obj) for obj in self.graph.objects(predicate=DC.title)]
 
-    def see_also(self):
+    def see_also(self) -> list[str]:
         return [str(obj) for obj in self.graph.objects(predicate=RDFS.seeAlso)]
 
     def src_gen(self):

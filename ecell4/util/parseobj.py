@@ -104,10 +104,10 @@ All the members must start with '_'."""
         return operator.sub(lhs, self._as_ParseObj())
 
     def __div__(self, rhs):
-        return operator.div(self._as_ParseObj(), rhs)
+        return operator.truediv(self._as_ParseObj(), rhs)
 
     def __rdiv__(self, lhs):
-        return operator.div(lhs, self._as_ParseObj())
+        return operator.truediv(lhs, self._as_ParseObj())
 
     def __truediv__(self, rhs):
         return operator.truediv(self._as_ParseObj(), rhs)
@@ -391,7 +391,10 @@ class ParseObj(ExpBase):
                     % (self.__class__.__name__, key))
 
         retval = copy.deepcopy(self)
-        calling_frame = inspect.currentframe().f_back
+        frame = inspect.currentframe()
+        if frame is None or frame.f_back is None:
+            raise RuntimeError("Resolving a symbol requires access to the calling frame.")
+        calling_frame = frame.f_back
 
         try:
             obj = eval(key, calling_frame.f_globals, calling_frame.f_locals)
@@ -421,7 +424,7 @@ class UnaryExp(ExpBase):
         self.__opr = opr
 
     def _elements(self):
-        return copy.copy(self.__elements)
+        return copy.copy(self._elems)
 
     @property
     def _target(self):
