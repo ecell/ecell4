@@ -13,8 +13,8 @@ from pint.errors import DimensionalityError
 
 try:
     # Pint older versions (if still available)
-    from pint.quantity import _Quantity  # type: ignore
-    from pint.unit import _Unit  # type: ignore
+    from pint.quantity import _Quantity
+    from pint.unit import _Unit
 except ModuleNotFoundError:
     # Pint >= 0.20+: don't rely on private modules
     _Quantity = pint.Quantity  # public API
@@ -90,8 +90,8 @@ def getUnitRegistry(length="meter", time="second", substance="item", volume=None
     return ureg
 
 def get_application_registry():
-    """Just return `pint._APP_REGISTRY`."""
-    return pint._APP_REGISTRY
+    """Return the active Pint registry."""
+    return pint.get_application_registry()
 
 def __check_dimensionality_of_quantity(q, dim, Quantity):
     import ecell4_base.core

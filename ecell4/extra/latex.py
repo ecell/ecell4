@@ -76,7 +76,7 @@ def convert_parseobj(obj, params):
         return k
     return str(obj)
 
-def equations(m, inline=False, constants=True):
+def equations(m, inline: bool = False, constants: bool = True) -> str:
     derivatives = defaultdict(list)
     equations = {}
     params = {} if constants else None
@@ -85,7 +85,7 @@ def equations(m, inline=False, constants=True):
         desc = rr.get_descriptor()
 
         if desc is None:
-            if constants:
+            if params is not None:
                 idx = len(params) + 1
                 k = "k_{{{}}}".format(idx)
                 params[k] = (idx, rr.k())
@@ -96,7 +96,7 @@ def equations(m, inline=False, constants=True):
             equations[name] = (i + 1, "{}{}".format(k, "".join([escape_serial(sp) for sp in rr.reactants()])))
 
         elif isinstance(desc, ReactionRuleDescriptorMassAction):
-            if constants:
+            if params is not None:
                 idx = len(params) + 1
                 k = "k_{{{}}}".format(idx)
                 params[k] = (idx, desc.k())
@@ -128,7 +128,7 @@ def equations(m, inline=False, constants=True):
         else:
             eq = name
 
-        stoich = defaultdict(int)
+        stoich: defaultdict[str, float] = defaultdict(int)
 
         # if isinstance(rr, ReactionRule):
         if desc is None:
@@ -168,7 +168,7 @@ def equations(m, inline=False, constants=True):
                     pref = ""
                 elif coef == -1:
                     pref = "-"
-                elif coef.is_integer():
+                elif float(coef).is_integer():
                     pref = "{:d} ".format(int(coef))
                 else:
                     pref = "{:g} ".format(coef)
@@ -191,7 +191,7 @@ def equations(m, inline=False, constants=True):
             res.append(
                 "{} &=& {}".format(name, value))
 
-    if params:
+    if params is not None:
         for name, (_, value) in sorted(params.items(), key=lambda x: x[1][0]):
             res.append(
                 "{} &=& {}".format(name, value))

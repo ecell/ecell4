@@ -1,9 +1,16 @@
+from __future__ import annotations
+
 import copy
+from collections.abc import Sequence
+from typing import Literal, overload
 import numbers
 import functools
 
 from . import parseobj
-from .decorator_base import Callback, JustParseCallback, ParseDecorator
+from ._typing import core
+from .decorator_base import (
+    Callback, DecoratorFactory, JustParseCallback as JustParseCallback, ParseDecorator,
+)
 
 from .model_parser import (
     generate_species,
@@ -13,10 +20,9 @@ from .model_parser import (
     as_quantity
     )
 
-import ecell4_base.core
 
-SPECIES_ATTRIBUTES = []
-REACTION_RULES = []
+SPECIES_ATTRIBUTES: list[tuple[core.Species, bool]] = []
+REACTION_RULES: list[core.ReactionRule] = []
 
 ENABLE_RATELAW = True
 ENABLE_IMPLICIT_DECLARATION = True
@@ -40,7 +46,7 @@ class SpeciesAttributesCallback(Callback):
     def __init__(self):
         Callback.__init__(self)
 
-        self.bitwise_operations = []
+        self.bitwise_operations: list[tuple[core.Species, bool]] = []
 
     def get(self):
         return copy.copy(self.bitwise_operations)
@@ -85,7 +91,7 @@ class SpeciesAttributesCallback(Callback):
                         " '{}' was given [{}].".format(type(key).__name__, key))
 
                 value = as_quantity(value)
-                if not isinstance(value, (numbers.Real, str, bool, ecell4_base.core.Quantity_Integer, ecell4_base.core.Quantity_Real)):
+                if not isinstance(value, (numbers.Real, str, bool, core.Quantity_Integer, core.Quantity_Real)):
                     raise TypeError(
                         "Attribute value must be int, float, string, boolean or Quantity."
                         " '{}' was given [{}].".format(type(value).__name__, value))
@@ -107,7 +113,7 @@ class ReactionRulesCallback(Callback):
     def __init__(self):
         Callback.__init__(self)
 
-        self.comparisons = []
+        self.comparisons: list[core.ReactionRule] = []
 
     def get(self):
         return copy.copy(self.comparisons)
@@ -167,7 +173,31 @@ class ReactionRulesCallback(Callback):
         elif isinstance(obj, parseobj.LtExp):
             return (generate_reaction_rule(products, reactants, as_quantity(params), opts.get('policy'), ENABLE_RATELAW, ENABLE_IMPLICIT_DECLARATION, opts.get('attributes')), )
 
-def get_model(is_netfree=False, without_reset=False, seeds=None, effective=False):
+@overload
+def get_model(
+        is_netfree: Literal[False] = False, without_reset: bool = False,
+        seeds: Sequence[core.Species] | None = None, effective: bool = False,
+) -> core.NetworkModel: ...
+
+
+@overload
+def get_model(
+        is_netfree: Literal[True], without_reset: bool = False,
+        seeds: None = None, effective: bool = False,
+) -> core.NetfreeModel: ...
+
+
+@overload
+def get_model(
+        is_netfree: bool, without_reset: bool = False,
+        seeds: Sequence[core.Species] | None = None, effective: bool = False,
+) -> core.NetworkModel | core.NetfreeModel: ...
+
+
+def get_model(
+        is_netfree: bool = False, without_reset: bool = False,
+        seeds: Sequence[core.Species] | None = None, effective: bool = False,
+) -> core.NetworkModel | core.NetfreeModel:
     """
     Generate a model with parameters in the global scope, ``SPECIES_ATTRIBUTES``
     and ``REACTIONRULES``.
@@ -197,9 +227,9 @@ def get_model(is_netfree=False, without_reset=False, seeds=None, effective=False
     """
     try:
         if seeds is not None or is_netfree:
-            m = ecell4_base.core.NetfreeModel()
+            m = core.NetfreeModel()
         else:
-            m = ecell4_base.core.NetworkModel()
+            m = core.NetworkModel()
 
         for sp, proceed in SPECIES_ATTRIBUTES:
             m.add_species_attribute(sp, proceed)
@@ -212,7 +242,7 @@ def get_model(is_netfree=False, without_reset=False, seeds=None, effective=False
         if seeds is not None:
             return m.expand(seeds)
 
-        if isinstance(m, ecell4_base.core.NetfreeModel):
+        if isinstance(m, core.NetfreeModel):
             m.set_effective(effective)
     except Exception as e:
         reset_model()
@@ -220,7 +250,7 @@ def get_model(is_netfree=False, without_reset=False, seeds=None, effective=False
 
     return m
 
-def reset_model():
+def reset_model() -> None:
     """
     Reset all values, ``SPECIES_ATTRIBUTES`` and ``REACTIONRULES``,
     in the global scope.
@@ -232,5 +262,9 @@ def reset_model():
     SPECIES_ATTRIBUTES = []
     REACTION_RULES = []
 
-reaction_rules = functools.partial(ParseDecorator, ReactionRulesCallback)
-species_attributes = functools.partial(ParseDecorator, SpeciesAttributesCallback)
+reaction_rules: DecoratorFactory[list[core.ReactionRule]] = functools.partial(
+    ParseDecorator, ReactionRulesCallback
+)
+species_attributes: DecoratorFactory[list[tuple[core.Species, bool]]] = functools.partial(
+    ParseDecorator, SpeciesAttributesCallback
+)

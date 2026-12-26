@@ -1,6 +1,15 @@
-# from . import biocyc, biogrid, ecocyc, pdb, psicquic, pubmed.py, rdf, sbml, sparql, uniprot
+from __future__ import annotations
 
-def print_descriptions(desc):
+from collections.abc import Collection, Iterable
+from typing import TypeAlias
+
+from ..util._typing import core
+
+_Entity: TypeAlias = str | int | core.Species
+_Entry: TypeAlias = tuple[str, object] | tuple[str, object, str]
+
+
+def print_descriptions(desc: Iterable[Iterable[_Entry]]) -> None:
     for i, entry in enumerate(desc):
         if i > 0:
             print()
@@ -13,7 +22,7 @@ def print_descriptions(desc):
             else:
                 print('{0}{2}{1}'.format(*line))
 
-def __description(entity, collections):
+def __description(entity: _Entity, collections: Collection[str] | None) -> list[list[_Entry]]:
     desc = []
 
     if collections is None or 'uniprot' in collections:
@@ -30,13 +39,13 @@ def __description(entity, collections):
 
     return desc
 
-def description(entity, collections=None):
-    from ecell4_base.core import Species
-
+def description(
+        entity: _Entity | Iterable[_Entity], collections: Collection[str] | None = None,
+) -> None:
     if isinstance(collections, str):
         collections = [collections]
 
-    if isinstance(entity, (str, Species)):
+    if isinstance(entity, _Entity):
         desc = __description(entity, collections)
     else:
         desc = []
@@ -45,7 +54,7 @@ def description(entity, collections=None):
 
     print_descriptions(desc)
 
-def whereis(entity, collections=None):
+def whereis(entity: str | core.Species, collections: Collection[str] | None = None) -> None:
     if isinstance(collections, str):
         collections = [collections]
 

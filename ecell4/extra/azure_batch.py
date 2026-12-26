@@ -7,6 +7,7 @@
 # Released under the MIT license
 
 from __future__ import print_function
+import configparser
 import datetime
 import os
 import sys
@@ -19,6 +20,15 @@ import itertools
 import re
 import io
 from logging import getLogger
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..util.parseobj import AnyCallable
+
+    A: AnyCallable
+    B: AnyCallable
+    C: AnyCallable
+
 _log = getLogger(__name__)
 
 try:
@@ -35,11 +45,6 @@ except ImportError as e:
 _STANDARD_OUT_FILE_NAME = 'stdout.txt'
 _STANDARD_ERROR_FILE_NAME = 'stderr.txt'
 _SAMPLES_CONFIG_FILE_NAME = 'configuration.cfg'
-
-try:
-    import configparser
-except ImportError:
-    import ConfigParser as configparser
 
 
 def print_batch_exception(batch_exception):
@@ -82,7 +87,7 @@ def upload_file_to_container(block_blob_client, container_name, file_path):
         container_name,
         blob_name,
         permission=azureblob.BlobPermissions.READ,
-        expiry=datetime.datetime.utcnow() + datetime.timedelta(hours=2))
+        expiry=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2))
 
     sas_url = block_blob_client.make_blob_url(container_name,
                                               blob_name,
@@ -109,7 +114,7 @@ def get_container_sas_token(block_blob_client,
         block_blob_client.generate_container_shared_access_signature(
             container_name,
             permission=blob_permissions,
-            expiry=datetime.datetime.utcnow() + datetime.timedelta(hours=2))
+            expiry=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2))
 
     return container_sas_token
 
@@ -327,11 +332,10 @@ def wait_for_tasks_to_complete(batch_service_client, job_ids, timeout):
                                 task.state != batchmodels.TaskState.completed]
             if incomplete_tasks:
                 break
-        if not incomplete_tasks:
+        else:
             print()
             return True
-        else:
-            time.sleep(1)
+        time.sleep(1)
 
     raise RuntimeError("ERROR: Tasks did not reach 'Completed' state within "
                        "timeout period of " + str(timeout))
@@ -566,7 +570,7 @@ blob_client.create_blob_from_path(args.storagecontainer,
 
     # src = textwrap.dedent(inspect.getsource(target)).replace(r'"', r'\"')
     src = textwrap.dedent(inspect.getsource(target))
-    if re.match('[\s\t]+', src.split('\n')[0]) is not None:
+    if re.match(r'[\s\t]+', src.split('\n')[0]) is not None:
         raise RuntimeError(
             "Wrong indentation was found in the source translated")
 
@@ -757,11 +761,11 @@ blob_client.create_blob_from_path(args.storagecontainer,
 def singlerun(job, task_id=0, job_id=0):
     """This task is for an example."""
 
-    import ecell4_base
+    from importlib.metadata import version
     import ecell4
     import ecell4.util.simulation
     import ecell4.util.decorator
-    print('ecell4_base.__version__ = {:s}'.format(ecell4_base.__version__))
+    print('ecell4-base = {}'.format(version('ecell4-base')))
     print('ecell4.__version__ = {:s}'.format(ecell4.__version__))
     print('job={}, task_id={}, job_id={}'.format(str(job), task_id, job_id))
 
@@ -772,11 +776,10 @@ def singlerun(job, task_id=0, job_id=0):
         1.0,
         y0={'A': job[0], 'B': job[1], 'C': job[2]},
         rndseed=job_id,
-        solver='gillespie',
-        return_type='array')
+        solver='gillespie')
 
     print('A simulation was successfully done.')
-    return res
+    return res.as_array()
 
 
 if __name__ == '__main__':

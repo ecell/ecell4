@@ -1,22 +1,16 @@
 import uuid
 import json
-import os
 import re
-import pkgutil
+from importlib.resources import files
 from collections import defaultdict
 from jinja2 import Template
-from IPython.core.display import display, HTML
+from IPython.display import display, HTML
 
-def init_cyjs():
-    from IPython.core.display import display, HTML
-    # path = os.path.abspath(os.path.dirname(__file__)) + '/templates/init_cyjs.js'
-    # # print path
-    # html = open(path).read()
-    package_name, tmpl_path = 'ecell4.util', 'templates/init_cyjs.js'
-    html = pkgutil.get_data(package_name, tmpl_path).decode()
-    return display(HTML(html))
+def init_cyjs() -> None:
+    html = files("ecell4.util").joinpath("templates/init_cyjs.js").read_text(encoding="utf-8")
+    display(HTML(html))
 
-def plot_species(species):
+def plot_species(species) -> None:
     nodes = []
     edges = []
     binds = defaultdict(list)
@@ -27,47 +21,24 @@ def plot_species(species):
         components = usp.serial()[len(usp.name())+1:-1]
         # print components
         for component in components.split(","):
-            nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'name': component } })
-
-            if re.search('\^[0-9]+', component) != None:
-                bsmatch = re.search('\^[0-9]+', component)
-                binds[bsmatch.group()].append(component+"_"+usp.name())
-                nodes.pop()
-                nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'name': component[:-2] } })
-
-            if re.search('\=[a-zA-Z0-9]+', component) != None:
-                nodes.pop()
-                # print re.search('\=[a-zA-Z0-9]+', component).group()
-                if re.search('\=[a-zA-Z0-9]+', component).group() == "=U":
-                    nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'faveColor': '#FFFFFF', 'faveShape': 'rectangle', 'name': component[:-2] } })
-                elif re.search('\=[a-zA-Z0-9]+', component).group() == "=P":
-                    nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'faveColor': '#FF0000', 'faveShape': 'rectangle', 'name': component[:-2] } })
-                else:
-                    nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'name': component } })
-
-            if re.search('\^[0-9]+', component) != None and re.search('\=[a-zA-Z0-9]+', component) != None:
-                bsmatch = re.search('\^[0-9]+', component)
-                binds[bsmatch.group()].pop()
-                binds[bsmatch.group()].append(component+"_"+usp.name())
-                nodes.pop()
-                if re.search('\=[a-zA-Z0-9]+', component).group() == "=U":
-                    nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'faveColor': '#FFFFFF', 'faveShape': 'rectangle', 'name': component[:-4] } })
-                elif re.search('\=[a-zA-Z0-9]+', component).group() == "=P":
-                    nodes.append({ 'data': { 'id': component+"_"+usp.name(), 'parent': usp.name(), 'faveColor': '#FF0000', 'faveShape': 'rectangle', 'name': component[:-4] } })
-                # bsindices = re.findall('\^[0-9]+', component)
-                # bsnames = re.findall('[a-zA-Z0-9]+\^', component)
-                # if len(bsindices) != len(bsnames):
-                #     print "warning!!!"
-                # for i, bsindex in enumerate(bsindices):
-                #     nodes.append({ 'data': { 'id': bsnames[i]+'_'+usp.name(), 'parent': usp.name() } })
-                #         binds[bsindex].append(bsnames[i]+'_'+usp.name())
+            node_id = component + "_" + usp.name()
+            node = {"id": node_id, "parent": usp.name(), "name": component}
+            binding = re.search(r"\^[0-9]+", component)
+            state = re.search(r"=[a-zA-Z0-9]+", component)
+            if binding:
+                binds[binding.group()].append(node_id)
+                node["name"] = node["name"].replace(binding.group(), "")
+            if state and state.group() in ("=U", "=P"):
+                node["name"] = node["name"].replace(state.group(), "")
+                node["faveColor"] = "#FFFFFF" if state.group() == "=U" else "#FF0000"
+                node["faveShape"] = "rectangle"
+            nodes.append({"data": node})
 
     # print json.dumps(nodes)
     for i in binds.items():
         edges.append({ 'data': { 'id': i[0], 'source': i[1][0], 'target': i[1][1] } })
     # print json.dumps(edges)
 
-    package_name, tmpl_path = 'ecell4.util', 'templates/template.html'
-    template = Template(pkgutil.get_data(package_name, tmpl_path).decode())
+    template = Template(files("ecell4.util").joinpath("templates/template.html").read_text(encoding="utf-8"))
     html = template.render(nodes=json.dumps(nodes), edges = json.dumps(edges), uuid="cy" + str(uuid.uuid4()))
-    return display(HTML(html))
+    display(HTML(html))

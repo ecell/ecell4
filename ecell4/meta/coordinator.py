@@ -1,8 +1,8 @@
 # coding: utf-8
 
 import math
-import collections
-from ecell4_base.core import *
+import collections.abc
+from ecell4_base.core import Species
 
 
 class SimulatorAdapter:
@@ -35,7 +35,7 @@ class SimulatorEvent:
             self.__belongings.add(value)
         elif isinstance(value, str):
             self.__belongings.add(Species(value))
-        elif isinstance(value, collections.Iterable):
+        elif isinstance(value, collections.abc.Iterable):
             for sp in value:
                 self.add(sp)
         else:

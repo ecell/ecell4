@@ -1,4 +1,5 @@
 import numpy
+from numpy.typing import NDArray
 
 # def get_incident_matrix(stoichiometry):
 #     m, n = stoichiometry.shape
@@ -25,14 +26,16 @@ import numpy
 #                 c += 1
 #     return groups
 
-def generate_full_rank_matrix(input_matrix):
+def generate_full_rank_matrix(
+        input_matrix: NDArray,
+) -> tuple[NDArray[numpy.float64], NDArray[numpy.float64], NDArray[numpy.intp]]:
     '''do Gaussian elimination and return the decomposed matrices
     input_matrix: (matrix)
     return (link_matrix, kernel_matrix, independent_list)
     '''
     m, n = input_matrix.shape
     reduced_matrix = input_matrix.copy()
-    pivots = numpy.identity(m, dtype=numpy.float)
+    pivots = numpy.identity(m, dtype=float)
 
     dependent_list = list(range(m))
     independent_list = []
@@ -71,11 +74,11 @@ def generate_full_rank_matrix(input_matrix):
 
     assert len(dependent_list) + len(independent_list) == m
 
-    link_matrix = numpy.identity(m, dtype=numpy.float)
+    link_matrix = numpy.identity(m, dtype=float)
     link_matrix[dependent_list] -= pivots[dependent_list]
 
     rank = len(independent_list)
-    kernel_matrix = numpy.zeros((n, n - rank), dtype=numpy.float)
+    kernel_matrix = numpy.zeros((n, n - rank), dtype=float)
     parsed_rank = rank + len(skipped_list)
     reduced_matrix = numpy.take(reduced_matrix, list(range(parsed_rank, n)) + skipped_list, 1)
 
@@ -92,6 +95,6 @@ def generate_full_rank_matrix(input_matrix):
     for i in range(n - parsed_rank):
         kernel_matrix[i + parsed_rank][i] = 1.0
 
-    independent_list = numpy.sort(independent_list)
+    independent_list = numpy.sort(numpy.asarray(independent_list, dtype=numpy.intp))
     link_matrix = numpy.take(link_matrix, independent_list, 1)
     return (link_matrix, kernel_matrix, independent_list)

@@ -1,12 +1,25 @@
-import pathlib
+from __future__ import annotations
 
-from ecell4_base.core import _save_bd5
-from ecell4.util.simulation import load_world
+import pathlib
+from collections.abc import Sequence, Set
+from typing import Protocol, TypeAlias
+
+from ..util._typing import core
+from ..util.session import load_world
+
+
+class _Space(Protocol):
+    def as_base(self) -> core.WorldInterface: ...
+
+
+_Source: TypeAlias = core.WorldInterface | _Space | str | pathlib.PurePath
+
 
 def save_bd5(
-        space, filename,
-        group_index=0, object_name="molecule", spatial_unit="meter", time_unit="second",
-        trunc=False, with_radius=False):
+        space: _Source | Sequence[_Source] | Set[_Source], filename: str,
+        group_index: int = 0, object_name: str = "molecule", spatial_unit: str = "meter",
+        time_unit: str = "second", trunc: bool = False, with_radius: bool = False,
+) -> None:
     """Save a space in the BDML-BD5 format (https://github.com/openssbd/BDML-BD5).
 
     Open file for read/write, if it already exists, and create a new file, otherwise.
@@ -17,7 +30,7 @@ def save_bd5(
     Parameters
     ----------
     space : Space, str, pathlib.PurePath, list, tuple or set
-        A Space or World to be saved. If str or pathlib.PurePath is given, a space is
+        A space or world that supports list_particles(). If a path is given, the space is
         loaded from the given path. If this is an iterable (list, tuple, set), apply
         this function to each element of the given.
     filename : str
@@ -38,16 +51,14 @@ def save_bd5(
         otherwise, as 'point'. Defaults to False.
 
     """
-    if isinstance(space, (list, tuple, set)):
-        for i, space_ in enumerate(space):
-            assert not isinstance(space_, (list, tuple, set))
+    if isinstance(space, (str, pathlib.PurePath)):
+        space = load_world(str(space))
+    elif isinstance(space, (Sequence, Set)):
+        for i, item in enumerate(space):
             save_bd5(
-                space_, filename, group_index + i, object_name, spatial_unit, time_unit,
+                item, filename, group_index + i, object_name, spatial_unit, time_unit,
                 trunc if i == 0 else False, with_radius)
-    elif isinstance(space, str):
-        save_bd5(load_world(space), filename, group_index, object_name, spatial_unit, time_unit, trunc, with_radius)
-    elif isinstance(space, pathlib.PurePath):
-        save_bd5(str(space), filename, group_index, object_name, spatial_unit, time_unit, trunc, with_radius)
-    else:
-        # space is expected to be either Space or World.
-        _save_bd5(space.as_base(), filename, group_index, object_name, spatial_unit, time_unit, trunc, with_radius)
+        return
+    if not isinstance(space, core.WorldInterface):
+        space = space.as_base()
+    core._save_bd5(space, filename, group_index, object_name, spatial_unit, time_unit, trunc, with_radius)

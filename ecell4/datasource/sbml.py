@@ -1,11 +1,12 @@
+from __future__ import annotations
+
 import itertools
+from collections.abc import Callable, Iterator
+from typing import Any, overload
 
 import libsbml
 
-try:
-    from urllib2 import Request, urlopen
-except ImportError:
-    from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen
 
 class LambdaFunction(object):
 
@@ -27,16 +28,11 @@ class SBMLDataSource(object):
         del self.model
         del self.data
 
-    def read(self, filename):
+    def read(self, filename: str) -> None:
         self.data = libsbml.SBMLReader().readSBML(filename)
         self.model = self.data.getModel()
 
-    def read_from_string(self, xml):
-        try:
-            if isinstance(xml, unicode):
-                xml = xml.encode('utf-8')
-        except NameError:
-            pass  # Python3
+    def read_from_string(self, xml: str) -> None:
         self.data = libsbml.SBMLReader().readSBMLFromString(xml)
         self.model = self.data.getModel()
 
@@ -112,6 +108,14 @@ class SBMLDataSource(object):
                     #XXX: Why not evaluate variable?
                     kwargs[rule.variable] = evalfunc(rule.formula, kwargs)
                     yield (rule.variable, kwargs[rule.variable])
+
+    @overload
+    def reactions(self, evalfunc: None = None, kwargs=None) -> Iterator[
+        tuple[list[tuple[str, float]], list[tuple[str, float]], str, dict[str, float]]
+    ]: ...
+
+    @overload
+    def reactions(self, evalfunc: Callable[..., Any], kwargs=None) -> Iterator[tuple[Any, Any, Any]]: ...
 
     def reactions(self, evalfunc=None, kwargs=None):
         kwargs = kwargs or {}
@@ -190,18 +194,18 @@ if __name__ == '__main__':
     params.update(biomodels(mid).compartments())
     print(params)
 
-    with reaction_rules():
-        params['EmptySet'] = ~EmptySet  #XXX: Just ignore EmptySet
-        params.update(dict(biomodels(mid).assignment_rules(_eval, params)))
-        params.update(dict(biomodels(mid).function_definitions(_eval, params)))
+    with reaction_rules() as rules:
+        params['EmptySet'] = rules.eval("~EmptySet")  #XXX: Just ignore EmptySet
+        params.update(dict(biomodels(mid).assignment_rules(rules.eval, params)))
+        params.update(dict(biomodels(mid).function_definitions(rules.eval, params)))
 
-        for reactants, products, formula in biomodels(mid).reactions(_eval, params):
+        for reactants, products, formula in biomodels(mid).reactions(rules.eval, params):
             reactants > products | formula
 
     m = get_model()
     print([rr.as_string() for rr in m.reaction_rules()])
 
-    print(run_simulation(100, model=m, y0=y0, return_type='array'))
+    print(run_simulation(100, model=m, y0=y0).as_array())
 
     # sbml = SBMLDataSource
     #     for reactants, products, formula, parameters in sbml(filename).reactions():

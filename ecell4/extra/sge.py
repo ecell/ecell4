@@ -5,7 +5,7 @@ import tempfile
 import os
 import os.path
 import logging
-import collections
+import collections.abc
 
 rcParams = {}
 rcParams["PREFIX"] = "/usr/bin"
@@ -16,9 +16,13 @@ rcParams["QDEL"] = "qdel"
 def get_logger():
     return logging.getLogger('sge')
 
-def run(jobs, n=1, path='.', sync=10, delete=True, extra_args=None, max_running_tasks=None):
-    if not isinstance(jobs, collections.Iterable):
-        return singlerun(jobs, n, path, sync, delete, extra_args, max_running_tasks)
+def run(
+        jobs: collections.abc.Iterable[str], n: int = 1, path: str = '.', sync: int = 10,
+        delete: bool = True, extra_args: list[str] | None = None,
+        max_running_tasks: int | None = None,
+) -> list[tuple[int, str]]:
+    if isinstance(jobs, str):
+        jobs = [jobs]
 
     retval = []
     for job in jobs:
@@ -89,8 +93,8 @@ def submit(job, n=1, epath='.', opath='.', extra_args=None, max_running_tasks=No
     name = output.split()[3][2: -2]
     return (jobid, name)
 
-def wait(jobids, interval=10):
-    if isinstance(jobids, collections.Iterable):
+def wait(jobids: int | collections.abc.Iterable[int], interval: float = 10) -> None:
+    if isinstance(jobids, collections.abc.Iterable):
         jobidstrs = [str(jobid) for jobid in jobids]
     else:
         jobidstrs = [str(jobids)]

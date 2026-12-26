@@ -1,25 +1,37 @@
-from __future__ import print_function
+from __future__ import annotations
 
 import os
 import os.path
 import logging
 import tempfile
 import pickle
+from pathlib import Path
 import inspect
 import textwrap
-import re
-import types
 import itertools
 import binascii
 import multiprocessing
 import copy
 import csv
+from collections.abc import Callable, Iterable, Sequence
+from configparser import ConfigParser
+from typing import TYPE_CHECKING, TypeVar
 
 from . import sge
 from . import slurm
 
+if TYPE_CHECKING:
+    from multiprocessing.queues import Queue, SimpleQueue
 
-def run_ensemble(target, jobs, repeat=1, method=None, **kwargs):
+
+_Job = TypeVar("_Job")
+_Result = TypeVar("_Result")
+
+
+def run_ensemble(
+        target: Callable[[_Job, int, int], _Result], jobs: Iterable[_Job],
+        repeat: int = 1, method: str | None = None, **kwargs,
+) -> list[list[_Result]] | None:
     """
     Evaluate the given function with each set of arguments, and return a list of results.
 
@@ -56,10 +68,7 @@ def run_ensemble(target, jobs, repeat=1, method=None, **kwargs):
     config_filename = 'config.yaml'
     if os.path.isfile(config_filename):
         import yaml
-        try:
-            from yaml import CLoader as Loader
-        except ImportError:
-            from yaml import Loader
+        Loader = getattr(yaml, "CLoader", yaml.Loader)
         with open(config_filename) as f:
             config_ = yaml.load(f.read(), Loader=Loader)
         if 'ensemble' in config_:
@@ -90,7 +99,10 @@ def run_ensemble(target, jobs, repeat=1, method=None, **kwargs):
     raise ValueError(
         'Argument "method" must be either "serial", "multiprocessing", "slurm", "sge" or "azure".')
 
-def run_serial(target, jobs, n=1, **kwargs):
+def run_serial(
+        target: Callable[[_Job, int, int], _Result], jobs: Iterable[_Job],
+        n: int = 1, **kwargs,
+) -> list[list[_Result]]:
     """
     Evaluate the given function with each set of arguments, and return a list of results.
     This function does in series.
@@ -141,10 +153,28 @@ def run_serial(target, jobs, n=1, **kwargs):
     """
     return [[target(copy.deepcopy(job), i + 1, j + 1) for j in range(n)] for i, job in enumerate(jobs)]
 
-def run_multiprocessing(target, jobs, n=1, nproc=None, **kwargs):
+def _consume(
+        target: Callable[[_Job, int, int], _Result],
+        tasks: Queue[tuple[int, bytes, int, int] | None],
+        results: SimpleQueue[tuple[int, _Result] | Exception],
+) -> None:
+    """Module-level entry point for spawn and forkserver workers."""
+    while (task := tasks.get()) is not None:
+        index, job, job_id, task_id = task
+        try:
+            results.put((index, target(pickle.loads(job), job_id, task_id)))
+        except Exception as exc:
+            results.put(exc)
+
+
+def run_multiprocessing(
+        target: Callable[[_Job, int, int], _Result], jobs: Iterable[_Job],
+        n: int = 1, nproc: int | None = None, **kwargs,
+) -> list[list[_Result]]:
     """
     Evaluate the given function with each set of arguments, and return a list of results.
-    This function does in parallel by using `multiprocessing`.
+    Use a module-level target function with spawn or forkserver. Jobs and
+    results must support pickling. This function runs in parallel using `multiprocessing`.
 
     Parameters
     ----------
@@ -170,11 +200,13 @@ def run_multiprocessing(target, jobs, n=1, nproc=None, **kwargs):
     --------
     >>> jobs = ((1, 'spam'), (2, 'ham'), (3, 'eggs'))
 
-    >>> target = lambda args, job_id, task_id: (args[1] * args[0])
+    >>> def target(args, job_id, task_id):
+    ...     return args[1] * args[0]
     >>> run_multiprocessing(target, jobs, nproc=2)
     [['spam'], ['hamham'], ['eggseggseggs']]
 
-    >>> target = lambda args, job_id, task_id: "{:d} {}".format(task_id, args[1] * args[0])
+    >>> def target(args, job_id, task_id):
+    ...     return "{:d} {}".format(task_id, args[1] * args[0])
     >>> run_multiprocessing(target, jobs, n=2, nproc=2)
     [['1 spam', '2 spam'], ['1 hamham', '2 hamham'], ['1 eggseggseggs', '2 eggseggseggs']]
 
@@ -187,37 +219,68 @@ def run_multiprocessing(target, jobs, n=1, nproc=None, **kwargs):
     ecell4.extra.ensemble.run_azure
 
     """
-    def consumer(f, q_in, q_out):
-        while True:
-            val = q_in.get()
-            if val is None:
-                q_in.task_done()
-                break
-            i, x = val
-            res = (i, f(*x))
-            q_in.task_done()
-            q_out.put(res)
+    if nproc is not None and nproc <= 0:
+        raise ValueError("nproc must be positive.")
+    # Serialize each job once in the caller. A queue feeder thread would
+    # otherwise lose serialization errors while the caller waits for results.
+    payloads = [pickle.dumps(job) for job in jobs]
+    if n <= 0 or not payloads:
+        return [[] for _ in payloads]
+    num_workers = min(nproc or multiprocessing.cpu_count(), len(payloads) * n)
+    tasks: Queue[tuple[int, bytes, int, int] | None] = multiprocessing.Queue()
+    results: SimpleQueue[tuple[int, _Result] | Exception] = multiprocessing.SimpleQueue()
+    workers = [
+        multiprocessing.Process(target=_consume, args=(target, tasks, results), daemon=True)
+        for _ in range(num_workers)
+    ]
+    try:
+        for worker in workers:
+            worker.start()
 
-    def mulpmap(f, X, nproc):
-        nproc = nproc or multiprocessing.cpu_count()
+        count = 0
+        for job_id, job in enumerate(payloads, start=1):
+            for task_id in range(1, n + 1):
+                tasks.put((count, job, job_id, task_id))
+                count += 1
+        for _ in workers:
+            tasks.put(None)
 
-        q_in = multiprocessing.JoinableQueue()
-        q_out = multiprocessing.Queue()
-        workers = [multiprocessing.Process(target=consumer, args=(f, q_in, q_out), daemon=True) for _ in range(nproc)]
-        sent = [q_in.put((i, x)) for i, x in enumerate(X)]
-        num_tasks = len(sent)
-        [q_in.put(None) for _ in range(nproc)]  #XXX: poison pill
-        [w.start() for w in workers]
-        # [w.join() for w in workers]
-        q_in.join()
-        res = [q_out.get() for _ in range(num_tasks)]
-        return [x for (_, x) in sorted(res)]
+        ordered: dict[int, _Result] = {}
+        for _ in range(count):
+            item = results.get()
+            if isinstance(item, Exception):
+                raise item
+            index, value = item
+            ordered[index] = value
+        for worker in workers:
+            worker.join()
+        return [[ordered[j] for j in range(i, i + n)] for i in range(0, count, n)]
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join()
+        tasks.cancel_join_thread()
+        tasks.close()
+        results.close()
 
-    res = mulpmap(
-        target, ((job, i + 1, j + 1) for (i, job), j in itertools.product(enumerate(jobs), range(n))), nproc)
-    return [res[i: i + n] for i in range(0, len(res), n)]
 
-def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, environ=None, modules=(), **kwargs):
+def _job_source(target: Callable[..., object]) -> tuple[str, str]:
+    """The cluster backends copy a named Python function into each job script."""
+    name = getattr(target, "__name__", None)
+    if name == "<lambda>":
+        raise RuntimeError("A lambda function is not accepted")
+    if not isinstance(name, str):
+        raise TypeError("Cluster jobs require a named function.")
+    return name, textwrap.dedent(inspect.getsource(target))
+
+
+def run_sge(
+        target: Callable[[_Job, int, int], _Result], jobs: Iterable[_Job],
+        n: int = 1, nproc: int | None = None, path: str = '.', delete: bool = True,
+        wait: bool | int = True, environ: dict[str, str] | None = None,
+        modules: Sequence[str] = (), **kwargs,
+) -> list[list[_Result]] | None:
     """
     Evaluate the given function with each set of arguments, and return a list of results.
     This function does in parallel on the Sun Grid Engine einvironment.
@@ -285,13 +348,7 @@ def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, env
     """
     logging.basicConfig(level=logging.DEBUG)
 
-    if isinstance(target, types.LambdaType) and target.__name__ == "<lambda>":
-        raise RuntimeError("A lambda function is not accepted")
-
-    src = textwrap.dedent(inspect.getsource(target)).replace(r'"', r'\"')
-    if re.match('[\s\t]+', src.split('\n')[0]) is not None:
-        raise RuntimeError(
-            "Wrong indentation was found in the source translated")
+    target_name, src = _job_source(target)
 
     if not os.path.isdir(path):
         os.makedirs(path)  #XXX: MYOB
@@ -326,7 +383,7 @@ def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, env
         #     [tempfile.mkstemp(suffix='.pickle', prefix='sge-', dir=path)[1]
         #      for j in range(n)])
 
-        code = 'import sys\n'
+        code = 'from __future__ import annotations\nimport sys\n'
         code += 'import os\n'
         code += 'import pickle\n'
         code += 'with open(\'{}\', \'rb\') as fin:\n'.format(picklein)
@@ -336,9 +393,10 @@ def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, env
             code += "from {} import *\n".format(m)
         code += src
         code += '\ntid = int(os.environ[\'SGE_TASK_ID\'])'
-        code += '\nretval = {:s}(job, {:d}, tid)'.format(target.__name__, i + 1)
+        code += '\nretval = {:s}(job, {:d}, tid)'.format(target_name, i + 1)
         code += '\nfilenames = {:s}'.format(str(pickleouts[-1]))
-        code += '\npickle.dump(retval, open(filenames[tid - 1], \'wb\'))\n'
+        code += '\nwith open(filenames[tid - 1], "wb") as output:\n'
+        code += '    pickle.dump(retval, output)\n'
 
         (fd, script) = tempfile.mkstemp(suffix='.py', prefix='sge-', dir=path, text=True)
         with os.fdopen(fd, 'w') as fout:
@@ -360,7 +418,7 @@ def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, env
         #     cmd += "from {} import *\n".format(m)
         # cmd += src
         # cmd += '\ntid = int(os.environ[\'SGE_TASK_ID\'])'
-        # cmd += '\nretval = {:s}(job, {:d}, tid)'.format(target.__name__, i + 1)
+        # cmd += '\nretval = {:s}(job, {:d}, tid)'.format(target_name, i + 1)
         # cmd += '\nfilenames = {:s}'.format(str(pickleouts[-1]))
         # cmd += '\npickle.dump(retval, open(filenames[tid - 1], \'wb\'))'
         # cmd += '" {:s}\n'.format(picklein)
@@ -383,7 +441,7 @@ def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, env
         for output in outputs:
             print(output, end='')
 
-    retval = [[pickle.load(open(pickleout, 'rb')) for pickleout in tasks]
+    retval = [[pickle.loads(Path(filename).read_bytes()) for filename in tasks]
               for tasks in pickleouts]
 
     if delete:
@@ -392,7 +450,12 @@ def run_sge(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, env
 
     return retval
 
-def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, environ=None, modules=(), **kwargs):
+def run_slurm(
+        target: Callable[[_Job, int, int], _Result], jobs: Iterable[_Job],
+        n: int = 1, nproc: int | None = None, path: str = '.', delete: bool = True,
+        wait: bool | int = True, environ: dict[str, str] | None = None,
+        modules: Sequence[str] = (), **kwargs,
+) -> list[list[_Result]] | None:
     """
     Evaluate the given function with each set of arguments, and return a list of results.
     This function does in parallel with Slurm Workload Manager.
@@ -460,13 +523,7 @@ def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, e
     """
     logging.basicConfig(level=logging.DEBUG)
 
-    if isinstance(target, types.LambdaType) and target.__name__ == "<lambda>":
-        raise RuntimeError("A lambda function is not accepted")
-
-    src = textwrap.dedent(inspect.getsource(target)).replace(r'"', r'\"')
-    if re.match('[\s\t]+', src.split('\n')[0]) is not None:
-        raise RuntimeError(
-            "Wrong indentation was found in the source translated")
+    target_name, src = _job_source(target)
 
     if not os.path.isdir(path):
         os.makedirs(path)  #XXX: MYOB
@@ -501,7 +558,7 @@ def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, e
         #     [tempfile.mkstemp(suffix='.pickle', prefix='slurm-', dir=path)[1]
         #      for j in range(n)])
 
-        code = 'import sys\n'
+        code = 'from __future__ import annotations\nimport sys\n'
         code += 'import os\n'
         code += 'import pickle\n'
         code += 'with open(\'{}\', \'rb\') as fin:\n'.format(picklein)
@@ -512,9 +569,10 @@ def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, e
         code += src
         code += '\ntid = int(os.environ[\'SLURM_ARRAY_TASK_ID\'])'
         # code += '\ntid = int(os.environ[\'SGE_TASK_ID\'])'
-        code += '\nretval = {:s}(job, {:d}, tid)'.format(target.__name__, i + 1)
+        code += '\nretval = {:s}(job, {:d}, tid)'.format(target_name, i + 1)
         code += '\nfilenames = {:s}'.format(str(pickleouts[-1]))
-        code += '\npickle.dump(retval, open(filenames[tid - 1], \'wb\'))\n'
+        code += '\nwith open(filenames[tid - 1], "wb") as output:\n'
+        code += '    pickle.dump(retval, output)\n'
 
         (fd, script) = tempfile.mkstemp(suffix='.py', prefix='slurm-', dir=path, text=True)
         with os.fdopen(fd, 'w') as fout:
@@ -536,7 +594,7 @@ def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, e
         #     cmd += "from {} import *\n".format(m)
         # cmd += src
         # cmd += '\ntid = int(os.environ[\'SGE_TASK_ID\'])'
-        # cmd += '\nretval = {:s}(job, {:d}, tid)'.format(target.__name__, i + 1)
+        # cmd += '\nretval = {:s}(job, {:d}, tid)'.format(target_name, i + 1)
         # cmd += '\nfilenames = {:s}'.format(str(pickleouts[-1]))
         # cmd += '\npickle.dump(retval, open(filenames[tid - 1], \'wb\'))'
         # cmd += '" {:s}\n'.format(picklein)
@@ -560,7 +618,7 @@ def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, e
         for output in outputs:
             print(output, end='')
 
-    retval = [[pickle.load(open(pickleout, 'rb')) for pickleout in tasks]
+    retval = [[pickle.loads(Path(filename).read_bytes()) for filename in tasks]
               for tasks in pickleouts]
 
     if delete:
@@ -569,7 +627,11 @@ def run_slurm(target, jobs, n=1, nproc=None, path='.', delete=True, wait=True, e
 
     return retval
 
-def run_azure(target, jobs, n=1, nproc=None, path='.', delete=True, config=None, **kwargs):
+def run_azure(
+        target: Callable[[_Job, int, int], _Result], jobs: Iterable[_Job],
+        n: int = 1, nproc: int | None = None, path: str = '.', delete: bool = True,
+        config: str | ConfigParser | None = None, **kwargs,
+) -> list[list[_Result]]:
     """
     Evaluate the given function with each set of arguments, and return a list of results.
     This function does in parallel with Microsoft Azure Batch.
@@ -589,9 +651,9 @@ def run_azure(target, jobs, n=1, nproc=None, path='.', delete=True, config=None,
 
     """
     import ecell4.extra.azure_batch as azure_batch
-    return azure_batch.run_azure(target, jobs, n, path, delete, config)
+    return azure_batch.run_azure(target, list(jobs), n, path, delete, config)
 
-def genseeds(n):
+def genseeds(n: int) -> bytes:
     """
     Return a random number generator seed for ensemble_simulations.
     A seed for a single run is given by ``getseed(rngseed, i)``.
@@ -609,7 +671,7 @@ def genseeds(n):
     """
     return binascii.hexlify(os.urandom(4 * n))
 
-def getseed(myseed, i):
+def getseed(myseed: bytes, i: int) -> int:
     """
     Return a single seed from a long seed given by `genseeds`.
 
@@ -618,7 +680,7 @@ def getseed(myseed, i):
     myseed : bytes
         A long seed given by `genseeds(n)`.
     i : int
-        An index less than n.
+        A one-based index between 1 and n.
 
     Returns
     -------
@@ -645,12 +707,10 @@ if __name__ == "__main__":
     # # print(run_sge(myrun, jobs, n=2, delete=False))
     # print(run_sge(myrun, jobs, n=2))
 
-    from ecell4 import *
-    from ecell4.extra import ensemble
+    from ecell4 import ensemble_simulations, reaction_rules
 
-    with reaction_rules():
-        A + B == C | (0.01, 0.3)
+    with reaction_rules() as rules:
+        rules.eval("A + B == C | (0.01, 0.3)")
 
-    ensemble.ensemble_simulations(
-        10.0, {'C': 60}, solver='gillespie', return_type='matplotlib',
-        n=30, method='multiprocessing')
+    ensemble_simulations(
+        10.0, {'C': 60}, solver='gillespie', repeat=30, method='multiprocessing').plot()

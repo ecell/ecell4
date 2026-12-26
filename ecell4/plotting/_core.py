@@ -1,10 +1,29 @@
-import os
-import os.path
-from tempfile import NamedTemporaryFile
+from __future__ import annotations
 
-def get_range_of_world(world, scale=1.0):
+import base64
+import os.path
+from collections.abc import Iterable, Sequence
+from itertools import chain
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, Protocol
+
+from ..util._typing import core
+
+
+class _Animation(Protocol):
+    # Matplotlib annotates fps as int, but its ffmpeg writer also passes through
+    # fractional rates. Keep the requested frame interval intact.
+    def save(self, filename: str, /, *, fps: Any, extra_args: list[str], codec: str = ...) -> None: ...
+
+
+class _Position(Protocol):
+    def __getitem__(self, index: int, /) -> float: ...
+
+
+def get_range_of_world(world: core.WorldInterface, scale: float = 1.0) -> dict[str, list[float]]:
     edge_lengths = world.edge_lengths() * scale
-    max_length = max(tuple(edge_lengths))
+    max_length = max(edge_lengths[i] for i in range(3))
 
     rangex = [(edge_lengths[0] - max_length) * 0.5,
               (edge_lengths[0] + max_length) * 0.5]
@@ -15,41 +34,31 @@ def get_range_of_world(world, scale=1.0):
 
     return {'x': rangex, 'y': rangey, 'z': rangez}
 
-def get_range_of_trajectories(data, plot_range=None):
+def get_range_of_trajectories(
+        data: Iterable[Iterable[_Position]], plot_range=None,
+) -> dict[str, Sequence[float]]:
     from ecell4_base.core import Real3
 
     if plot_range is None:
-        if len(data) == 0:
-            xmin, xmax, ymin, ymax, zmin, zmax = 0, 1, 0, 1, 0, 1
-        else:
-            xmin, xmax, ymin, ymax, zmin, zmax = None, None, None, None, None, None
+        points = chain.from_iterable(data)
+        first = next(points, None)
+        if first is None:
+            return {axis: [0.0, 1.0] for axis in 'xyz'}
 
-            for i, traj in enumerate(data):
-                xarr, yarr, zarr = [], [], []
-                for pos in traj:
-                    xarr.append(pos[0])
-                    yarr.append(pos[1])
-                    zarr.append(pos[2])
+        lower = [first[i] for i in range(3)]
+        upper = lower.copy()
+        for point in points:
+            for i in range(3):
+                value = point[i]
+                lower[i] = min(lower[i], value)
+                upper[i] = max(upper[i], value)
 
-                if xmin is None:
-                    if len(traj) > 0:
-                        xmin, xmax = min(xarr), max(xarr)
-                        ymin, ymax = min(yarr), max(yarr)
-                        zmin, zmax = min(zarr), max(zarr)
-                else:
-                    xmin, xmax = min([xmin] + xarr), max([xmax] + xarr)
-                    ymin, ymax = min([ymin] + yarr), max([ymax] + yarr)
-                    zmin, zmax = min([zmin] + zarr), max([zmax] + zarr)
-
-        max_length = max(xmax - xmin, ymax - ymin, zmax - zmin)
-        rangex = [(xmin + xmax - max_length) * 0.5,
-                  (xmin + xmax + max_length) * 0.5]
-        rangey = [(ymin + ymax - max_length) * 0.5,
-                  (ymin + ymax + max_length) * 0.5]
-        rangez = [(zmin + zmax - max_length) * 0.5,
-                  (zmin + zmax + max_length) * 0.5]
-
-        return {'x': rangex, 'y': rangey, 'z': rangez}
+        # Use the longest axis for all three ranges so distances are to scale.
+        length = max(hi - lo for lo, hi in zip(lower, upper))
+        return {
+            axis: [(lo + hi - length) * 0.5, (lo + hi + length) * 0.5]
+            for axis, lo, hi in zip('xyz', lower, upper)
+        }
     elif isinstance(plot_range, dict):
         return plot_range
     elif isinstance(plot_range, (list, tuple)):
@@ -73,35 +82,30 @@ def get_range_of_trajectories(data, plot_range=None):
             'plot_range must be list, tuple or dict. [{}] was given.'.format(
                 repr(plot_range)))
 
-def anim_to_html(anim, filename=None, fps=6, crf=10, bitrate='1M'):
+def anim_to_html(anim: _Animation, filename: str | None = None, fps: float = 6,
+                 crf: int = 10, bitrate: str = '1M') -> str:
     VIDEO_TAG = """<video controls>
      <source src="data:video/x-webm;base64,{0}" type="video/webm">
      Your browser does not support the video tag.
     </video>"""
-    import base64
-
-    if not hasattr(anim, '_encoded_video'):
+    encoded = getattr(anim, "_encoded_video", None)
+    if encoded is None:
         if filename is None:
-            f = NamedTemporaryFile(suffix='.webm', delete=False)
-            filename = f.name
-            f.close()
-            # anim.save(filename, fps=fps, extra_args=['-vcodec', 'libvpx'])
-            anim.save(filename, fps=fps, codec='libvpx', extra_args=['-auto-alt-ref', '0', '-crf', str(crf), '-b:v', bitrate])
-            # anim.save(filename, writer='mencoder', fps=fps, extra_args=['-lavcopts', 'vcodec=libvpx'])
-            video = open(filename, "rb").read()
-            os.remove(filename)
-            # with NamedTemporaryFile(suffix='.webm') as f:
-            #     anim.save(f.name, fps=fps, extra_args=['-vcodec', 'libvpx'])
-            #     video = open(f.name, "rb").read()
+            with TemporaryDirectory() as directory:
+                path = Path(directory) / "animation.webm"
+                anim.save(str(path), fps=fps, codec="libvpx",
+                          extra_args=["-auto-alt-ref", "0", "-crf", str(crf), "-b:v", bitrate])
+                video = path.read_bytes()
         else:
-            with open(filename, 'w') as f:
-                anim.save(f.name, fps=fps, extra_args=['-vcodec', 'libvpx'])
-                video = open(f.name, "rb").read()
-        # anim._encoded_video = video.encode("base64")
-        anim._encoded_video = base64.encodestring(video).decode('utf-8')
-    return VIDEO_TAG.format(anim._encoded_video)
+            anim.save(filename, fps=fps, extra_args=["-vcodec", "libvpx"])
+            video = Path(filename).read_bytes()
+        encoded = base64.b64encode(video).decode("ascii")
+        setattr(anim, "_encoded_video", encoded)
+    return VIDEO_TAG.format(encoded)
 
-def display_anim(ani, output=None, fps=6, crf=10, bitrate='1M'):
+
+def display_anim(ani: _Animation, output: str | None = None, fps: float = 6,
+                 crf: int = 10, bitrate: str = '1M') -> None:
     if output is None:
         from IPython.display import display, HTML
         display(HTML(anim_to_html(ani, output, fps=fps, crf=crf, bitrate=bitrate)))

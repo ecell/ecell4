@@ -2,9 +2,48 @@
 
 import math
 import collections
-from coordinator import SimulatorAdapter, DiscreteEvent, DiscreteTimeEvent, EventKind
-from ecell4_base.core import Real3, Integer3, Species, ReactionRule, GSLRandomNumberGenerator, ParticleID, Voxel, Particle
+from dataclasses import dataclass
+from .coordinator import SimulatorAdapter, DiscreteEvent, DiscreteTimeEvent, EventKind
+from ecell4_base.core import Real3, Integer3, Species, ReactionRule, GSLRandomNumberGenerator, ParticleID, Particle
 from ecell4_base import gillespie, meso, spatiocyte, egfrd, ode
+
+
+# The adapter needs temporary records before applying an event to its world.
+# Native Voxel and ReactionInfoItem instances can only be obtained from a world.
+@dataclass(frozen=True)
+class _Voxel:
+    _species: Species
+    _coordinate: int
+    _radius: float
+    _diffusion: float
+
+    def species(self) -> Species:
+        return self._species
+
+    def coordinate(self) -> int:
+        return self._coordinate
+
+    def radius(self) -> float:
+        return self._radius
+
+    def D(self) -> float:
+        return self._diffusion
+
+
+@dataclass(frozen=True)
+class _VoxelReaction:
+    _time: float
+    _reactants: list[tuple[ParticleID, _Voxel]]
+    _products: list[tuple[ParticleID, _Voxel]]
+
+    def t(self) -> float:
+        return self._time
+
+    def reactants(self) -> list[tuple[ParticleID, _Voxel]]:
+        return self._reactants
+
+    def products(self) -> list[tuple[ParticleID, _Voxel]]:
+        return self._products
 
 
 def simulator_event(sim):
@@ -41,11 +80,11 @@ class ODESimulatorAdapter(SimulatorAdapter):
         elif isinstance(self.rhs.sim, spatiocyte.SpatiocyteSimulator):
             def convert(ri):
                 coord = self.rng.uniform_int(0, self.rhs.world.size() - 1)
-                reactants = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                reactants = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                              for sp in ri.reactants()]
-                products = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                products = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                              for sp in ri.products()]
-                return spatiocyte.ReactionInfo(ri.t(), reactants, products)
+                return _VoxelReaction(ri.t(), reactants, products)
             return [(rr, convert(ri)) for (rr, ri) in self.__last_reactions]
         elif isinstance(self.rhs.sim, egfrd.EGFRDSimulator):
             def convert(ri):
@@ -167,26 +206,26 @@ class GillespieSimulatorAdapter(SimulatorAdapter):
             def convert(ri):
                 if len(ri.reactants()) < 2:
                     coord = self.lhs.world.rng().uniform_int(0, self.rhs.world.size() - 1)
-                    reactants = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                    reactants = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                  for sp in ri.reactants()]
-                    products = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                    products = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                  for sp in ri.products()]
                 else:
                     assert len(ri.reactants()) == 2
                     sp = self.lhs.owe(ri.reactants()[1])
                     if sp is None or not self.rhs.own(sp):
                         coord = self.lhs.world.rng().uniform_int(0, self.rhs.world.size() - 1)
-                        reactants = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                        reactants = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                      for sp in ri.reactants()]
-                        products = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                        products = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                      for sp in ri.products()]
                     else:
                         voxels = self.rhs.world.list_voxels_exact(sp)
                         v = voxels[self.lhs.world.rng().uniform_int(0, len(voxels) - 1)]
-                        reactants = [(ParticleID(), Voxel(ri.reactants()[0], v[1].coordinate(), 0, 0)), v]
-                        products = [(ParticleID(), Voxel(sp, v[1].coordinate(), 0, 0))
+                        reactants = [(ParticleID(), _Voxel(ri.reactants()[0], v[1].coordinate(), 0, 0)), v]
+                        products = [(ParticleID(), _Voxel(sp, v[1].coordinate(), 0, 0))
                                      for sp in ri.products()]
-                return spatiocyte.ReactionInfo(ri.t(), reactants, products)
+                return _VoxelReaction(ri.t(), reactants, products)
             return [(rr, convert(ri)) for (rr, ri) in self.lhs.sim.last_reactions()]
         elif isinstance(self.rhs.sim, egfrd.EGFRDSimulator):
             def convert(ri):
@@ -340,9 +379,9 @@ class MesoscopicSimulatorAdapter(SimulatorAdapter):
                     assert ri.coordinate() == self.lhs.world.position2coordinate(pos)
                     coord = self.rhs.world.position2coordinate(pos)  #XXX: This may cause an overlap
                     # assert ri.coordinate() == self.lhs.world.position2coordinate(self.rhs.world.coordinate2position(coord))  #XXX: This is not always True.
-                    reactants = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                    reactants = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                  for sp in ri.reactants()]
-                    products = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                    products = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                  for sp in ri.products()]
                 else:
                     assert len(reactants) == 2
@@ -354,17 +393,17 @@ class MesoscopicSimulatorAdapter(SimulatorAdapter):
                         assert ri.coordinate() == self.lhs.world.position2coordinate(pos)
                         coord = self.rhs.world.position2coordinate(pos)  #XXX: This may cause an overlap
                         # assert ri.coordinate() == self.lhs.world.position2coordinate(self.rhs.world.coordinate2position(coord))  #XXX: This is not always True.
-                        reactants = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                        reactants = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                      for sp in ri.reactants()]
-                        products = [(ParticleID(), Voxel(sp, coord, 0, 0))
+                        products = [(ParticleID(), _Voxel(sp, coord, 0, 0))
                                      for sp in ri.products()]
                     else:
                         voxels = [(pid, v) for pid, v in self.rhs.world.list_voxels_exact(sp) if self.lhs.world.position2coordinate(self.rhs.world.coordinate2position(v.coordinate())) == ri.coordinate()]
                         v = voxels[rng.uniform_int(0, len(voxels) - 1)]
-                        reactants = [(ParticleID(), Voxel(ri.reactants()[0], v[1].coordinate(), 0, 0)), v]
-                        products = [(ParticleID(), Voxel(sp, v[1].coordinate(), 0, 0))
+                        reactants = [(ParticleID(), _Voxel(ri.reactants()[0], v[1].coordinate(), 0, 0)), v]
+                        products = [(ParticleID(), _Voxel(sp, v[1].coordinate(), 0, 0))
                                      for sp in ri.products()]
-                return spatiocyte.ReactionInfo(ri.t(), reactants, products)
+                return _VoxelReaction(ri.t(), reactants, products)
             return [(rr, convert(ri)) for (rr, ri) in self.lhs.sim.last_reactions()]
         elif isinstance(self.rhs.sim, egfrd.EGFRDSimulator):
             def convert(ri):
@@ -582,11 +621,11 @@ class EGFRDSimulatorAdapter(SimulatorAdapter):
     def last_reactions(self):
         if isinstance(self.rhs.sim, spatiocyte.SpatiocyteSimulator):
             def convert(ri):
-                reactants = [(pid, Voxel(v.species(), self.rhs.world.position2coordinate(v.position()), v.radius(), v.D()))
+                reactants = [(pid, _Voxel(v.species(), self.rhs.world.position2coordinate(v.position()), v.radius(), v.D()))
                               for pid, v in ri.reactants()]
-                products = [(pid, Voxel(v.species(), self.rhs.world.position2coordinate(v.position()), v.radius(), v.D()))
+                products = [(pid, _Voxel(v.species(), self.rhs.world.position2coordinate(v.position()), v.radius(), v.D()))
                              for pid, v in ri.products()]
-                return spatiocyte.ReactionInfo(ri.t(), reactants, products)
+                return _VoxelReaction(ri.t(), reactants, products)
             return [(rr, convert(ri)) for (rr, ri) in self.lhs.sim.last_reactions()]
         elif isinstance(self.rhs.sim, (ode.ODESimulator, gillespie.GillespieSimulator)):
             def convert(ri):

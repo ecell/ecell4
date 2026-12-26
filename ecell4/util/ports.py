@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
 import itertools
 import copy
 import warnings
@@ -6,9 +10,13 @@ import re
 import ecell4_base
 
 from ecell4.extra import unit
+from ._typing import InitialValues, Volume, core
+
+if TYPE_CHECKING:
+    import libsbml
 
 
-def replace_parseobj(expr, substitutes=None):
+def replace_parseobj(expr: str, substitutes: Mapping[str, str] | None = None) -> str:
     substitutes = substitutes or {}
 
     import ecell4.util.decorator_base
@@ -28,7 +36,10 @@ def replace_parseobj(expr, substitutes=None):
                 'unknown variable [{}] was used.'.format(key))
     return newexpr.format(*names)
 
-def export_sbml(model, y0=None, volume=1.0, is_valid=True):
+def export_sbml(
+        model: core.Model, y0: InitialValues | None = None,
+        volume: Volume = 1.0, is_valid: bool = True,
+) -> libsbml.SBMLDocument:
     """
     Export a model as a SBMLDocument.
 
@@ -70,7 +81,7 @@ def export_sbml(model, y0=None, volume=1.0, is_valid=True):
             #             volume.dimensionality, volume.u))
             volume = volume.to_base_units().magnitude
 
-        y0 = y0.copy()
+        y0 = dict(y0)
         for key, value in y0.items():
             if isinstance(value, unit._Quantity):
                 y0[key] = value.to_base_units().magnitude
@@ -218,7 +229,10 @@ def export_sbml(model, y0=None, volume=1.0, is_valid=True):
 
     return document
 
-def save_sbml(filename, model, y0=None, volume=1.0, is_valid=True):
+def save_sbml(
+        filename: str, model: core.Model, y0: InitialValues | None = None,
+        volume: Volume = 1.0, is_valid: bool = True,
+) -> None:
     """
     Save a model in the SBML format.
 
@@ -250,7 +264,7 @@ def save_sbml(filename, model, y0=None, volume=1.0, is_valid=True):
     # if document.getNumErrors() > 0:
     #     document.printErrors()
 
-def import_sbml(document):
+def import_sbml(document: libsbml.SBMLDocument) -> tuple[core.NetworkModel, dict[str, float], float]:
     """
     Import a model from a SBMLDocument.
 
@@ -291,7 +305,7 @@ def import_sbml(document):
         if value != 0:
             y0[serial] = value
 
-    kmap = {}
+    kmap: dict[str, float] = {}
     for p1 in m.getListOfParameters():
         pid = p1.getId()
         if not re.match("^k[0-9]+$", pid):
@@ -306,14 +320,7 @@ def import_sbml(document):
     for r1 in m.getListOfReactions():
         rid = r1.getId()
 
-        is_massaction = (rid in kmap.keys())
-        if is_massaction:
-            k = kmap[rid]
-        else:
-            kinetic_law = r1.getKineticLaw()
-            formula = kinetic_law.getFormula()
-            k = replace_parseobj(formula, sid_map)
-
+        is_massaction = rid in kmap
         reactants, products = [], []
 
         #XXX: The order of reactants is not consistent
@@ -344,10 +351,11 @@ def import_sbml(document):
             rr = ecell4_base.core.ReactionRule()
 
             if is_massaction:
-                desc = ecell4_base.core.ReactionRuleDescriptorMassAction(k)
+                desc = ecell4_base.core.ReactionRuleDescriptorMassAction(kmap[rid])
             else:
-                func = generate_ratelaw(k, rr)
-                desc = ecell4_base.core.ReactionRuleDescriptorPyfunc(func, k)
+                formula = replace_parseobj(r1.getKineticLaw().getFormula(), sid_map)
+                func, label = generate_ratelaw(formula, rr)
+                desc = ecell4_base.core.ReactionRuleDescriptorPyfunc(func, label)
 
             desc.set_reactant_coefficients([coef for _, coef in reactants])
             desc.set_product_coefficients([coef for _, coef in products])
@@ -364,7 +372,7 @@ def import_sbml(document):
             for serial, coef in products:
                 for _ in range(int(coef)):
                     rr.add_product(ecell4_base.core.Species(serial))
-            rr.set_k(k)
+            rr.set_k(kmap[rid])
 
         rrs.append(rr)
 
@@ -374,7 +382,7 @@ def import_sbml(document):
 
     return m, y0, volume
 
-def load_sbml(filename):
+def load_sbml(filename: str) -> tuple[core.NetworkModel, dict[str, float], float]:
     """
     Load a model from a SBML file.
 

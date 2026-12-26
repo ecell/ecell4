@@ -2,11 +2,21 @@
 and Elegans.
 """
 
+from __future__ import annotations
+
 import os.path
 import base64
 import copy
 import random
 import types
+from importlib.resources import files
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from ..util._typing import NumberObserver, TrajectoryObserver, World, core
+    from ..util.session import Result, ResultList
 
 from ..util.session import load_world
 
@@ -17,18 +27,22 @@ from . import _matplotlib
 BACKEND = _matplotlib
 
 
-def __on_ipython_notebook():
+Backend = Literal['matplotlib', 'plotly', 'elegans']
+
+
+def __on_ipython_notebook() -> bool:
     try:
-        import IPython.terminal.interactiveshell
-        if isinstance(get_ipython(), IPython.terminal.interactiveshell.TerminalInteractiveShell):
-            return False
+        from IPython import get_ipython
+        from IPython.terminal.interactiveshell import TerminalInteractiveShell
     except ImportError:
         return False
-    except NameError:
-        return False
-    return True
+    shell = get_ipython()
+    return shell is not None and not isinstance(shell, TerminalInteractiveShell)
 
-def plot_number_observer(*args, backend=None, **kwargs):
+def plot_number_observer(
+        *args: NumberObserver | Result | ResultList | str | Callable[[float], float],
+        backend: Backend | None = None, **kwargs,
+) -> None:
     """
     Generate a plot from NumberObservers and show it.
     See plot_number_observer_with_matplotlib and _with_nya for details.
@@ -56,7 +70,9 @@ def plot_number_observer(*args, backend=None, **kwargs):
     else:
         BACKEND.plot_number_observer(*args, **kwargs)
 
-def plot_world(*args, backend=None, **kwargs):
+def plot_world(
+        world: World | str, *args, backend: Backend | None = None, **kwargs,
+) -> None:
     """
     Generate a plot from received instance of World and show it.
     See also plot_world_with_elegans and plot_world_with_matplotlib.
@@ -75,17 +91,20 @@ def plot_world(*args, backend=None, **kwargs):
 
     """
     if backend == 'matplotlib':
-        _matplotlib.plot_world(*args, **kwargs)
+        _matplotlib.plot_world(world, *args, **kwargs)
     elif backend == 'plotly':
         from . import _plotly
-        _plotly.plot_world(*args, **kwargs)
+        _plotly.plot_world(world, *args, **kwargs)
     elif backend == 'elegans':
         from . import _elegans
-        _elegans.plot_world(*args, **kwargs)
+        _elegans.plot_world(world, *args, **kwargs)
     else:
-        BACKEND.plot_world(*args, **kwargs)
+        BACKEND.plot_world(world, *args, **kwargs)
 
-def plot_movie(*args, backend=None, **kwargs):
+def plot_movie(
+        worlds: Sequence[World] | core.FixedIntervalHDF5Observer, *args,
+        backend: Literal['matplotlib', 'elegans'] | None = None, **kwargs,
+) -> None:
     """
     Generate a movie from received instances of World and show them.
     See also plot_movie_with_elegans and plot_movie_with_matplotlib.
@@ -99,14 +118,16 @@ def plot_movie(*args, backend=None, **kwargs):
 
     """
     if backend == 'matplotlib':
-        _matplotlib.plot_movie(*args, **kwargs)
+        _matplotlib.plot_movie(worlds, *args, **kwargs)
     elif backend == 'elegans':
         from . import _elegans
-        _elegans.plot_movie(*args, **kwargs)
+        _elegans.plot_movie(worlds, *args, **kwargs)
     else:
-        BACKEND.plot_movie(*args, **kwargs)
+        BACKEND.plot_movie(worlds, *args, **kwargs)
 
-def plot_trajectory(*args, backend=None, **kwargs):
+def plot_trajectory(
+        obs: TrajectoryObserver, *args, backend: Backend | None = None, **kwargs,
+) -> None:
     """
     Generate a plot from received instance of TrajectoryObserver and show it
     See also plot_trajectory_with_plotly, plot_trajectory_with_elegans
@@ -125,19 +146,19 @@ def plot_trajectory(*args, backend=None, **kwargs):
 
     """
     if backend == 'matplotlib':
-        _matplotlib.plot_trajectory(*args, **kwargs)
+        _matplotlib.plot_trajectory(obs, *args, **kwargs)
     elif backend == 'plotly':
         from . import _plotly
-        _plotly.plot_trajectory(*args, **kwargs)
+        _plotly.plot_trajectory(obs, *args, **kwargs)
     elif backend == 'elegans':
         from . import _elegans
-        _elegans.plot_trajectory(*args, **kwargs)
+        _elegans.plot_trajectory(obs, *args, **kwargs)
     else:
-        BACKEND.plot_trajectory(*args, **kwargs)
+        BACKEND.plot_trajectory(obs, *args, **kwargs)
 
 plot_movie_of_trajectory = _matplotlib.plot_movie_of_trajectory_with_matplotlib  # default
 
-def logo(x=1, y=None):
+def logo(x: int = 1, y: int | None = None) -> None:
     if not isinstance(x, int):
         x = 1
     else:
@@ -147,7 +168,7 @@ def logo(x=1, y=None):
     else:
         y = min(10, max(1, y))
 
-    from IPython.core.display import display, HTML, Javascript
+    from IPython.display import display, HTML, Javascript
 
     template = """<script type="text/javascript">
     var y = 0;
@@ -191,13 +212,11 @@ def logo(x=1, y=None):
     %s
     """
 
-    filenames = [
-       os.path.join(os.path.abspath(os.path.dirname(__file__)),
-                    'templates/ecelllogo/logo%02d.png' % (i + 1))
-       for i in range(15)]
+    directory = files("ecell4.util").joinpath("templates", "ecelllogo")
     base64s = [
-        base64.b64encode(open(filename, 'rt').read())
-        for filename in filenames]
+        base64.b64encode(directory.joinpath(f"logo{i:02}.png").read_bytes()).decode("ascii")
+        for i in range(1, 16)
+    ]
     img_html = ('<img name="ecelllogo" style="position:relative;'
                 + ' left:0px;" alt="ecelllogo"'
                 + ' src="data:image/png;base64,%s"' % (base64s[0])
@@ -205,11 +224,11 @@ def logo(x=1, y=None):
     h = HTML(template % tuple(base64s + [("<p>%s</p>" % (img_html * x)) * y]))
     display(h)
 
-def display_pdb(entity, width=400, height=400):
+def display_pdb(entity: str | core.Species, width: int = 400, height: int = 400) -> None:
     from IPython.display import display, IFrame
     import ecell4.datasource.pdb as pdb
     entity_id = pdb.PDBDataSource.parse_entity(entity)
-    if entity is None:
+    if entity_id is None:
         raise ValueError('An invalid entity [{}] was given.'.format(repr(entity)))
     display(IFrame("https://gjbekker.github.io/molmil/#molmil.loadPDB('{}');".format(entity_id), width, height))
 
@@ -364,7 +383,7 @@ def plot_movie_with_attractive_mpl(
         fig, _update_plot, fargs=(scatters, worlds, species_list),
         frames=len(worlds), interval=interval, blit=False)
 
-    plt.close(ani._fig)
+    plt.close(fig)
 
     # print("Start generating a movie ...")
     display_anim(ani, output, fps=1.0 / interval, crf=crf, bitrate=bitrate)

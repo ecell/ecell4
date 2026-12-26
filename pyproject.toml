@@ -19,11 +19,39 @@ dependencies = [
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Typing :: Typed",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
 ]
 
 [project.optional-dependencies]
 all = ["plotly", "pint>=0.11", "numpy-stl", "pyyaml"]
+
+[dependency-groups]
+dev = ["pytest", "ty==1.5.0"]
+
+[tool.ty.environment]
+# The ecell4-base wheel is a single native extension with no Python stubs.
+extra-paths = ["ecell4/_stubs"]
+
+[tool.ty.analysis]
+return-type-inference = "always"
+# Optional integrations are checked when installed.
+allowed-unresolved-imports = [
+    "IPython", "IPython.display", "IPython.terminal.interactiveshell", "SPARQLWrapper",
+    "azure.batch.batch_auth", "azure.batch.batch_service_client", "azure.batch.models",
+    "azure.storage.blob", "google.colab", "ipywidgets", "jinja2", "libsbml", "pandas",
+    "pint", "pint.errors", "pint.quantity", "pint.unit",
+    "plotly", "plotly.graph_objs", "plotly.io", "plotly.offline",
+    "pysb", "pysb.bng", "pysb.core", "pysb.simulator", "pythoncyc", "pyvipr.pysb_viz",
+    "rdflib", "rdflib.namespace", "rdflib.term", "requests", "stl", "vtk", "yaml",
+]
+
+[tool.ty.rules]
+possibly-unresolved-reference = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+missing-type-argument = "error"
+truthiness-test-of-none-union = "error"
 
 [tool.setuptools.dynamic]
 version = { attr = "ecell4.__version__" }
@@ -32,6 +60,7 @@ version = { attr = "ecell4.__version__" }
 include = ["ecell4*"]
 
 [tool.setuptools.package-data]
+ecell4 = ["py.typed", "_stubs/ecell4_base/*.pyi"]
 "ecell4.util" = [
     "templates/init_ipynb.js",
     "templates/init_cyjs.js",

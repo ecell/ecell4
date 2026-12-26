@@ -1,6 +1,14 @@
+from __future__ import annotations
+
 import os
-import types
 import random
+import types
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+    from mpl_toolkits.mplot3d import Axes3D
 
 from ..util.session import load_world
 from .styles import default_color_scale, matplotlib_color_scale
@@ -52,15 +60,7 @@ def plot_number_observer(
     if step is True:
         step = 'post'
 
-    if 'axes.prop_cycle' in plt.rcParams.keys():
-        color_cycle = [prop['color'] for prop in plt.rcParams['axes.prop_cycle']]
-    else:
-        # 'axes.color_cycle' was removed in matplotlib 2.0; kept as a
-        # fallback for very old versions only.
-        try:
-            color_cycle = plt.rcParams['axes.color_cycle']
-        except KeyError:
-            color_cycle = ['b', 'g', 'r', 'c', 'm', 'y', 'k']
+    color_cycle = [prop['color'] for prop in plt.rcParams['axes.prop_cycle']]
 
     if y_keys is not None and isinstance(y_keys, str):
         y_keys = (y_keys, )
@@ -176,8 +176,9 @@ def plot_number_observer(
 plot_number_observer_with_matplotlib = plot_number_observer
 
 def __prepare_mplot3d_with_matplotlib(
-        wrange, figsize, grid, wireframe, angle, noaxis):
-    from mpl_toolkits.mplot3d import Axes3D
+        wrange: Mapping[str, Sequence[float]], figsize: float, grid: bool,
+        wireframe: bool, angle: tuple[float, float, float] | None, noaxis: bool,
+) -> tuple[Figure, Axes3D]:
     import matplotlib.pyplot as plt
 
     fig = plt.figure(figsize=(figsize, figsize))
@@ -207,17 +208,12 @@ def __prepare_mplot3d_with_matplotlib(
         # elev/azim via public API; dist maps to the (now private) _dist
         # in recent matplotlib versions where the public 'dist' was removed.
         ax.view_init(elev=elev, azim=azim)
-        if hasattr(ax, '_dist'):
-            ax._dist = dist
-        else:
-            ax.dist = dist
-        # Keep legacy attributes in sync for old matplotlib versions
-        # and for code that reads ax.azim/ax.elev directly.
-        ax.azim = azim
-        ax.elev = elev
+        if hasattr(ax, "_dist"):
+            setattr(ax, "_dist", dist)
+        # Preserve the legacy attribute for callers reading the view settings.
         try:
-            ax.dist = dist
-        except Exception:
+            setattr(ax, "dist", dist)
+        except AttributeError:
             pass
 
     return (fig, ax)
@@ -564,7 +560,7 @@ def plot_movie_of_trajectory2d_with_matplotlib(
         fig, _update_plot, fargs=(plots, lines),
         frames=num_frames, interval=interval, blit=False)
 
-    plt.close(ani._fig)
+    plt.close(fig)
     # print("Start generating a movie ...")
     display_anim(ani, output, fps=1.0 / interval, crf=crf, bitrate=bitrate)
 
@@ -685,7 +681,7 @@ def plot_movie(
         fig, _update_plot, fargs=(scatters, worlds, species_list),
         frames=len(worlds), interval=interval, blit=False)
 
-    plt.close(ani._fig)
+    plt.close(fig)
     # print("Start generating a movie ...")
     display_anim(ani, output, fps=1.0 / interval, crf=crf, bitrate=bitrate)
 
@@ -793,7 +789,7 @@ def plot_movie_of_trajectory_with_matplotlib(
         fig, _update_plot, fargs=(plots, lines),
         frames=num_frames, interval=interval, blit=False)
 
-    plt.close(ani._fig)
+    plt.close(fig)
     # print("Start generating a movie ...")
     display_anim(ani, output, fps=1.0 / interval, crf=crf, bitrate=bitrate)
 
@@ -1021,5 +1017,5 @@ def plot_movie2d_with_matplotlib(
         fig, _update_plot, fargs=(worlds, species_list),
         frames=len(worlds), interval=interval, blit=False)
 
-    plt.close(ani._fig)
+    plt.close(fig)
     display_anim(ani, output, fps=1.0 / interval, crf=crf, bitrate=bitrate)

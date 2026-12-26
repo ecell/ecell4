@@ -36,6 +36,8 @@ WHERE
         """)
         self.sparql.setReturnFormat(JSON)
         results = self.sparql.query().convert()
+        if not isinstance(results, dict):
+            raise ValueError("Expected a JSON object from the SPARQL endpoint.")
 
         lefts = defaultdict(list)
         rights = defaultdict(list)
@@ -84,6 +86,8 @@ WHERE
         """)
         self.sparql.setReturnFormat(JSON)
         results = self.sparql.query().convert()
+        if not isinstance(results, dict):
+            raise ValueError("Expected a JSON object from the SPARQL endpoint.")
         
         for s in results['results']['bindings']:
             uniprot_uri = s['protein']['value']

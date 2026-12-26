@@ -177,7 +177,7 @@ def add_volume(w, ren, N=50, c=(0, 1, 0)):
     del tmp
 
     dataImporter = vtk.vtkImageImport()
-    data_string = data_matrix.tostring()
+    data_string = data_matrix.tobytes()
     dataImporter.CopyImportVoidPointer(data_string, len(data_string))
     dataImporter.SetDataScalarTypeToUnsignedChar()
     dataImporter.SetNumberOfScalarComponents(1)
@@ -201,8 +201,9 @@ def add_volume(w, ren, N=50, c=(0, 1, 0)):
     # colorFunc.AddRGBPoint(50, 1.0, 0.0, 0.0)
     # colorFunc.AddRGBPoint(100, 0.0, 1.0, 0.0)
     # colorFunc.AddRGBPoint(150, 0.0, 0.0, 1.0)
-    if data_matrix.max() > 0:
-        colorFunc.AddRGBPoint(data_matrix.max(), *c)
+    maximum = numpy.max(data_matrix)
+    if maximum > 0:
+        colorFunc.AddRGBPoint(maximum, *c)
 
     volumeProperty = vtk.vtkVolumeProperty()
     volumeProperty.SetColor(colorFunc)
@@ -289,6 +290,7 @@ if __name__ == "__main__":
         source.SetPhiResolution(res)
         source.SetRadius(radius)
 
+    txt = None
     if not nolabel:
         txt = vtk.vtkTextActor()
         txt.SetInput("t={0:g}".format(0.0))
@@ -299,16 +301,8 @@ if __name__ == "__main__":
         txt.SetDisplayPosition(20, 30)
         ren.AddActor(txt)
 
-    if not offscreen:
-        # create a renderwindowinteractor
-        iren = vtk.vtkRenderWindowInteractor()
-        iren.SetRenderWindow(renWin)
-        # enable user interface interactor
-        iren.Initialize()
-
-
     # Sign up to receive TimerEvent
-    cb = vtkTimerCallback(filenames, saveimage, volume, None if nolabel else txt)
+    cb = vtkTimerCallback(filenames, saveimage, volume, txt)
 
     def keypress_callback_func(obj, event):
         global cb
@@ -317,9 +311,11 @@ if __name__ == "__main__":
             cb.running = not cb.running
 
     # add keyboard interface, initialize, and start the interactor
-    iren.AddObserver("KeyPressEvent", keypress_callback_func)
-
     if not offscreen:
+        iren = vtk.vtkRenderWindowInteractor()
+        iren.SetRenderWindow(renWin)
+        iren.Initialize()
+        iren.AddObserver("KeyPressEvent", keypress_callback_func)
         cb.execute(iren)
         cb.timer_count = 0
         cb.running = False

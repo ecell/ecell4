@@ -1,10 +1,7 @@
 import re
 import itertools
 
-try:
-    from urllib.request import Request, urlopen, HTTPError  # Python3
-except ImportError:
-    from urllib2 import Request, urlopen, HTTPError  # Python2
+from urllib.error import HTTPError
 
 from rdflib.namespace import RDF
 from rdflib import Namespace
@@ -13,35 +10,18 @@ import xml.dom.minidom
 import logging
 logger = logging.getLogger(__name__)
 
-try:
-    from . import rdf
-    from . import uniprot
-except SystemError:
-    import rdf
-    import uniprot
+from . import rdf, uniprot
+from ._xml import read_url as read_url, text_content
 
 
-def read_url(url):
-    f = urlopen(url)
-    content = f.read().decode('utf-8')
-    f.close()
-    try:
-        f = urlopen(url)
-        content = f.read().decode('utf-8')
-        f.close()
-    except IOError:
-        #XXX: say something here
-        content = None
-    return content
-
-def get_active_services():
+def get_active_services() -> list[tuple[str, str]]:
     url = 'http://www.ebi.ac.uk/Tools/webservices/psicquic/registry/registry?action=ACTIVE&format=xml'
     content = read_url(url)
     dom = xml.dom.minidom.parseString(content)
     services = []
     for elem in dom.getElementsByTagName('service'):
-        name = elem.getElementsByTagName('name')[0].firstChild.data
-        restUrl = elem.getElementsByTagName('restUrl')[0].firstChild.data
+        name = text_content(elem.getElementsByTagName('name')[0])
+        restUrl = text_content(elem.getElementsByTagName('restUrl')[0])
         services.append((name, restUrl))
     return services
 
@@ -102,7 +82,7 @@ class PSICQUICRDFDataSource(rdf.RDFDataSourceBase):
                     elif e.code == 200:
                         msg = "HTTP Error {:d}: Not an error. Request is OK".format(e.code)
                     else:
-                        msg = e.reason()
+                        msg = e.reason
                     if self.cache:
                         self.GRAPH[self.url] = None
                     self.graph = None
@@ -127,24 +107,12 @@ class PSICQUICRDFDataSource(rdf.RDFDataSourceBase):
         return tuple(set(self.subjects("SmallMoleculeReference")))
 
     def interactors(self):
-        return tuple(set(self.protein() + self.small_molecule()))
+        return tuple(set(self.proteins() + self.small_molecules()))
 
     def interactions(self):
-        self.graph.query(
-            """prefix biopax: <http://www.biopax.org/release/biopax-level3.owl#>
-            search ?s where
-            {{
-            ?s
-            rdf:type biopax:MolecularInteraction ;
-            biopax:evidence ?o .
-            ?o
-            rdf:type biopax:Evidence ;
-
-            }}
-            """)
         return tuple(set(self.subjects("MolecularInteraction")))
 
-def parse_psimitab_fields(column, remove=False):
+def parse_psimitab_fields(column: str | None, remove: bool = False) -> list[dict[str, str | None]]:
     if column is None or column == '-':
         return []
 
@@ -296,7 +264,7 @@ class PSICQUICPsimiTabDataSource(object):
                     elif e.code == 200:
                         msg = "HTTP Error {:d}: Not an error. Request is OK".format(e.code)
                     else:
-                        msg = e.reason()
+                        msg = e.reason
                     if self.cache:
                         self.DATA[self.url] = None
                     self.data = None
@@ -380,10 +348,7 @@ class PSICQUICPsimiTabDataSource(object):
 
         xref, value = field['xref'], field['value']
         if xref == 'pubmed':
-            try:
-                from .pubmed import PubMedDataSource
-            except SystemError:
-                from pubmed import PubMedDataSource
+            from .pubmed import PubMedDataSource
 
             if PubMedDataSource.parse_entity(value) is None:
                 return None
@@ -403,7 +368,7 @@ class PSICQUICPsimiTabDataSource(object):
         remove = True
         retval = []
         for service, data in self.getiter():
-            entry = {
+            entry: dict[str, object] = {
                 'service': service,
                 'databases': parse_psimitab_fields(data['Source databases'], remove),
                 'identifiers': parse_psimitab_fields(data['Interaction identifier(s)'], remove),
@@ -412,12 +377,13 @@ class PSICQUICPsimiTabDataSource(object):
                 'methods': parse_psimitab_fields(data['Interaction detection methods'], remove),
                 }
 
-            entry['publications'] = []
+            publications: list[str] = []
             for field in parse_psimitab_fields(data['Identifier of the publication'], remove):
                 uri = self.get_uri(field)
                 if uri is None:
                     continue
-                entry['publications'].append(uri)
+                publications.append(uri)
+            entry['publications'] = publications
 
             interactor1 = {
                 'identifiers': parse_psimitab_fields(data['Unique identifier for interactor A'], remove),
